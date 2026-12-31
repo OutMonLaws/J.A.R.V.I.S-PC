@@ -49,7 +49,7 @@ def test_reject_package_with_unexpected_files(tmp_path):
         archive.writestr("../outside.py", "raise RuntimeError()")
     manager = PluginManager(tmp_path / "installed")
 
-    with pytest.raises(PluginError, match="только manifest"):
+    with pytest.raises(PluginError, match="ровно manifest"):
         manager.install(package)
 
 
