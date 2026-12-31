@@ -13,7 +13,7 @@ from PySide6.QtCore import QDateTime, QThread, Qt, Signal, QTimer
 from PySide6.QtWidgets import (
     QApplication, QDateTimeEdit, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
     QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QInputDialog,
-    QMessageBox, QPushButton, QTextEdit, QVBoxLayout, QWidget,
+    QMessageBox, QPushButton, QTextEdit, QVBoxLayout, QWidget, QIcon,
 )
 
 from jarvis_pc.commands import CommandRouter
@@ -482,6 +482,9 @@ class JarvisWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle("J.A.R.V.I.S-PC")
+        icon_path = Path(__file__).resolve().parent / "assets" / "jarvis-pc-logo.svg"
+        if icon_path.is_file():
+            self.setWindowIcon(QIcon(str(icon_path)))
         self.resize(980, 790)
         self.setMinimumSize(720, 650)
         self.router = CommandRouter()
