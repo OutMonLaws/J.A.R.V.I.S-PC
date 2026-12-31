@@ -281,3 +281,28 @@ def test_plugin_timeout_terminates_descendant_process(tmp_path):
     import time
     time.sleep(1.5)
     assert not marker.exists()
+
+
+def test_plugin_normal_exit_terminates_descendant_process(tmp_path):
+    import sys
+    import time
+
+    package = tmp_path / "background.jarvisplugin"
+    marker = tmp_path / "descendant-survived-normal-exit.txt"
+    child_code = (
+        "import pathlib, time; time.sleep(3); "
+        f"pathlib.Path({str(marker)!r}).write_text('survived', encoding='utf-8')"
+    )
+    source = (
+        "import subprocess, sys\\n"
+        "def handle(command):\\n"
+        f"    subprocess.Popen([sys.executable, '-c', {child_code!r}])\\n"
+        "    return 'finished'\\n"
+    )
+    make_package(package, source=source)
+    manager = PluginManager(tmp_path / "installed")
+    manager.install(package)
+
+    assert manager.handle("скажи привет") == "finished"
+    time.sleep(3.5)
+    assert not marker.exists()
