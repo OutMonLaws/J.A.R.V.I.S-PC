@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+import time
 from pathlib import Path
 from typing import Iterator
 
@@ -32,8 +33,11 @@ def audio_error_message(exc: Exception) -> str:
     return f"Ошибка микрофона: {detail or exc.__class__.__name__}"
 
 
-def listen_continuously(stop_event: threading.Event) -> Iterator[tuple[str, str]]:
-    """Yield wake/command events and recover from temporary microphone failures."""
+def listen_continuously(
+    stop_event: threading.Event,
+    speaking_event: threading.Event | None = None,
+) -> Iterator[tuple[str, str]]:
+    """Yield voice events while suppressing J.A.R.V.I.S's own TTS playback."""
     try:
         import sounddevice as sd
         from vosk import KaldiRecognizer, Model
@@ -54,6 +58,8 @@ def listen_continuously(stop_event: threading.Event) -> Iterator[tuple[str, str]
         wake_recognizer = KaldiRecognizer(model, SAMPLE_RATE, WAKE_GRAMMAR)
         command_recognizer = None
         awaiting_command = False
+        suppress_until = 0.0
+        was_speaking = False
         try:
             with sd.RawInputStream(
                 samplerate=SAMPLE_RATE,
@@ -65,6 +71,21 @@ def listen_continuously(stop_event: threading.Event) -> Iterator[tuple[str, str]
                     data, overflowed = stream.read(BLOCK_SIZE)
                     if overflowed:
                         # A dropped block is safer to ignore than to feed corrupted audio.
+                        continue
+
+                    speaking = speaking_event is not None and speaking_event.is_set()
+                    if speaking:
+                        was_speaking = True
+                        awaiting_command = False
+                        command_recognizer = None
+                        wake_recognizer = KaldiRecognizer(model, SAMPLE_RATE, WAKE_GRAMMAR)
+                        continue
+                    if was_speaking:
+                        was_speaking = False
+                        suppress_until = time.monotonic() + 0.45
+                        wake_recognizer = KaldiRecognizer(model, SAMPLE_RATE, WAKE_GRAMMAR)
+                        continue
+                    if time.monotonic() < suppress_until:
                         continue
 
                     if not awaiting_command:
@@ -108,6 +129,7 @@ class SpeechOutput:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
+        self.speaking_event = threading.Event()
 
     def speak(self, text: str) -> None:
         if text:
@@ -119,6 +141,7 @@ class SpeechOutput:
         except ImportError:
             return
         with self._lock:
+            self.speaking_event.set()
             try:
                 engine = pyttsx3.init()
                 engine.setProperty("rate", 175)
@@ -127,3 +150,5 @@ class SpeechOutput:
                 engine.stop()
             except Exception:
                 return
+            finally:
+                self.speaking_event.clear()
