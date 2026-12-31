@@ -1,4 +1,4 @@
-# J.A.R.V.I.S-PC
+# J.A.R.V.I.S
 
 A modular offline-first desktop assistant for Windows 11.
 
