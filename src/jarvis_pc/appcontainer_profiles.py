@@ -37,3 +37,72 @@ def delete_plugin_profile(plugin_id: str) -> None:
         "Не удалось удалить профиль AppContainer "
         f"(HRESULT 0x{hr:08X}). Плагин оставлен установленным."
     )
+
+
+
+def cleanup_stale_plugin_acl(plugin_id: str, plugin_dir: Path) -> None:
+    """Remove this plugin SID's leftover grants after an unclean app shutdown.
+
+    The launcher grants access only to these three locations. Revoke those
+    exact SID entries before loading the package on the next application start.
+    """
+    if not isinstance(plugin_id, str) or not _PLUGIN_ID.fullmatch(plugin_id):
+        raise AppContainerProfileError("Некорректный ID профиля AppContainer.")
+    if sys.platform != "win32":
+        return
+
+    import os
+    import subprocess
+
+    userenv = ctypes.WinDLL("userenv", use_last_error=True)
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+    derive_sid = userenv.DeriveAppContainerSidFromAppContainerName
+    derive_sid.argtypes = [ctypes.c_wchar_p, ctypes.POINTER(ctypes.c_void_p)]
+    derive_sid.restype = ctypes.c_long
+    sid = ctypes.c_void_p()
+    hr = int(derive_sid("JARVISPlugin_" + plugin_id, ctypes.byref(sid)))
+    if hr < 0 or not sid:
+        raise AppContainerProfileError(
+            f"Не удалось получить SID профиля для очистки ACL (HRESULT 0x{hr & 0xFFFFFFFF:08X})."
+        )
+
+    sid_text = ctypes.c_wchar_p()
+    try:
+        convert_sid = advapi32.ConvertSidToStringSidW
+        convert_sid.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_wchar_p)]
+        convert_sid.restype = ctypes.c_int
+        if not convert_sid(sid, ctypes.byref(sid_text)):
+            raise AppContainerProfileError("Не удалось преобразовать SID профиля AppContainer.")
+        system_root = os.environ.get("SystemRoot", r"C:\\Windows")
+        icacls = Path(system_root) / "System32" / "icacls.exe"
+        if not icacls.is_file():
+            raise AppContainerProfileError("Не найден системный icacls.exe.")
+
+        runtime_dir = Path(__import__("sys").executable).resolve(strict=True).parent
+        runner = Path(__file__).with_name("plugin_runner.py").resolve(strict=True)
+        targets = ((runtime_dir, True), (runner, False), (Path(plugin_dir).resolve(strict=True), True))
+        for target, recursive in targets:
+            args = [str(icacls), str(target), "/remove:g", "*" + sid_text.value]
+            if recursive:
+                args.extend(["/T", "/C"])
+            try:
+                result = subprocess.run(
+                    args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE, timeout=60, check=False, shell=False,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                raise AppContainerProfileError(
+                    f"Не удалось очистить остаточные ACL AppContainer: {type(exc).__name__}."
+                ) from exc
+            if result.returncode != 0:
+                detail = result.stderr.decode("utf-8", "replace")[-500:]
+                raise AppContainerProfileError(
+                    f"Не удалось очистить остаточные ACL для {target}: {detail}"
+                )
+    finally:
+        if sid_text:
+            kernel32.LocalFree(ctypes.cast(sid_text, ctypes.c_void_p))
+        advapi32.FreeSid(sid)
