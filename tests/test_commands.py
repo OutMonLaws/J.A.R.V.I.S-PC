@@ -174,3 +174,22 @@ def test_router_routes_page_find_and_text_entry(monkeypatch):
         ("chrome", "find_text", "политика конфиденциальности"),
         ("chrome", "type_text", "привет мир"),
     ]
+
+
+
+def test_router_preserves_text_case_for_browser_entry(monkeypatch):
+    router = CommandRouter()
+    router.preferred_browser = "chrome"
+    calls = []
+    monkeypatch.setattr(
+        "jarvis_pc.browser_control.control_browser",
+        lambda browser, action, text=None: calls.append((action, text)) or "Выполнено.",
+    )
+
+    router.handle("Введи текст Привет, J.A.R.V.I.S!")
+    router.handle("Найди на странице Privacy Policy")
+
+    assert calls == [
+        ("type_text", "Привет, J.A.R.V.I.S!"),
+        ("find_text", "Privacy Policy"),
+    ]
