@@ -14,11 +14,26 @@ from typing import Iterator
 
 DEFAULT_MODEL = Path(__file__).resolve().parents[2] / "models" / "vosk-model-small-ru-0.22"
 SAMPLE_RATE = 16_000
+BLOCK_SIZE = 4_000
 WAKE_GRAMMAR = json.dumps(["джарвис", "[unk]"], ensure_ascii=False)
+RECONNECT_DELAY = 3.0
+
+
+def audio_error_message(exc: Exception) -> str:
+    """Return a useful, non-technical microphone diagnostic."""
+    detail = str(exc).strip()
+    lowered = detail.lower()
+    if "device" in lowered and ("invalid" in lowered or "not found" in lowered):
+        return "Микрофон не найден. Подключите устройство и проверьте его в настройках звука Windows."
+    if "busy" in lowered or "unanticipated host error" in lowered:
+        return "Микрофон занят другим приложением или аудиодрайвером."
+    if "permission" in lowered or "access" in lowered:
+        return "Нет доступа к микрофону. Разрешите приложениям доступ к микрофону в настройках Windows."
+    return f"Ошибка микрофона: {detail or exc.__class__.__name__}"
 
 
 def listen_continuously(stop_event: threading.Event) -> Iterator[tuple[str, str]]:
-    """Yield wake/command/error events while keeping one microphone stream open."""
+    """Yield wake/command events and recover from temporary microphone failures."""
     try:
         import sounddevice as sd
         from vosk import KaldiRecognizer, Model
@@ -35,42 +50,57 @@ def listen_continuously(stop_event: threading.Event) -> Iterator[tuple[str, str]
         )
 
     model = Model(str(model_path))
-    wake_recognizer = KaldiRecognizer(model, SAMPLE_RATE, WAKE_GRAMMAR)
-    command_recognizer = None
-    awaiting_command = False
+    while not stop_event.is_set():
+        wake_recognizer = KaldiRecognizer(model, SAMPLE_RATE, WAKE_GRAMMAR)
+        command_recognizer = None
+        awaiting_command = False
+        try:
+            with sd.RawInputStream(
+                samplerate=SAMPLE_RATE,
+                blocksize=BLOCK_SIZE,
+                dtype="int16",
+                channels=1,
+            ) as stream:
+                while not stop_event.is_set():
+                    data, overflowed = stream.read(BLOCK_SIZE)
+                    if overflowed:
+                        # A dropped block is safer to ignore than to feed corrupted audio.
+                        continue
 
-    with sd.RawInputStream(
-        samplerate=SAMPLE_RATE,
-        blocksize=4000,
-        dtype="int16",
-        channels=1,
-    ) as stream:
-        while not stop_event.is_set():
-            data, overflowed = stream.read(4000)
-            if overflowed:
-                continue
+                    if not awaiting_command:
+                        partial = json.loads(wake_recognizer.PartialResult()).get(
+                            "partial", ""
+                        ).lower()
+                        complete = wake_recognizer.AcceptWaveform(data)
+                        heard = ""
+                        if complete:
+                            heard = json.loads(wake_recognizer.Result()).get(
+                                "text", ""
+                            ).lower()
+                        if "джарвис" in partial or "джарвис" in heard:
+                            awaiting_command = True
+                            command_recognizer = KaldiRecognizer(model, SAMPLE_RATE)
+                            yield ("wake", "Слушаю команду.")
+                        continue
 
-            if not awaiting_command:
-                partial = json.loads(wake_recognizer.PartialResult()).get("partial", "").lower()
-                complete = wake_recognizer.AcceptWaveform(data)
-                heard = ""
-                if complete:
-                    heard = json.loads(wake_recognizer.Result()).get("text", "").lower()
-                if "джарвис" in partial or "джарвис" in heard:
-                    awaiting_command = True
-                    command_recognizer = KaldiRecognizer(model, SAMPLE_RATE)
-                    yield ("wake", "Слушаю команду.")
-                continue
-
-            if command_recognizer is not None and command_recognizer.AcceptWaveform(data):
-                command = str(json.loads(command_recognizer.Result()).get("text", "")).strip()
-                if command:
-                    yield ("command", command)
-                else:
-                    yield ("empty", "Команда не распознана.")
-                awaiting_command = False
-                command_recognizer = None
-                wake_recognizer = KaldiRecognizer(model, SAMPLE_RATE, WAKE_GRAMMAR)
+                    if command_recognizer is not None and command_recognizer.AcceptWaveform(data):
+                        command = str(
+                            json.loads(command_recognizer.Result()).get("text", "")
+                        ).strip()
+                        if command:
+                            yield ("command", command)
+                        else:
+                            yield ("empty", "Команда не распознана.")
+                        awaiting_command = False
+                        command_recognizer = None
+                        wake_recognizer = KaldiRecognizer(model, SAMPLE_RATE, WAKE_GRAMMAR)
+        except Exception as exc:
+            if stop_event.is_set():
+                break
+            yield ("audio_error", audio_error_message(exc))
+            # Reopen the device after a short pause; do not terminate voice control.
+            if stop_event.wait(RECONNECT_DELAY):
+                break
 
 
 class SpeechOutput:
