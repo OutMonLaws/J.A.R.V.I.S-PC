@@ -90,10 +90,12 @@ user while the consent screen is in testing mode.
 J.A.R.V.I.S supports standalone `.jarvisplugin` files. To install one, open
 **УПРАВЛЕНИЕ ПЛАГИНАМИ** and select the file, or drag the file onto the main
 J.A.R.V.I.S window. Confirm the security prompt. Installed plugin manifests are validated at startup and can be removed from the same plugin screen.
-Plugin source code is not imported into the main GUI process. Each command runs in a
-short-lived child process with isolated Python mode, a three-second timeout, and
-bounded command/result sizes. A plugin crash or timeout is reported without
-terminating the assistant.
+Plugin source code is not imported into the main GUI process. Package
+validation and installation are enabled, but plugin execution is currently
+disabled. A matching command returns a clear blocked status; plugin code is
+not started at all. This fail-closed interlock prevents installed plugins
+from running with the user's normal Windows permissions while the real sandbox
+is being implemented and tested.
 
 A package is a ZIP archive renamed to `.jarvisplugin`. Version 1 accepts exactly
 two files at its root:
@@ -135,16 +137,11 @@ archive entries, duplicate command phrases, and commands already owned by
 J.A.R.V.I.S or another installed plugin are rejected. This prevents a plugin
 from shadowing built-in commands such as «помощь», «время», or mail/calendar actions.
 
-**Security boundary:** Plugin handlers run in a separate short-lived process,
-not in the GUI process. This provides crash containment and a time limit; it is
-**not a Windows security sandbox**. The child process still runs as the same
-Windows user and can potentially read user-accessible files, access the network,
-or use credentials available to that account, including connected-service
-secrets. The manifest's `permissions` field is informational, not an enforced
-permission boundary. Do not treat process separation as protection from
-malicious plugins. Only install code you have personally reviewed and trust.
-A real security boundary requires a restricted Windows token/AppContainer and
-an explicit capability-based IPC design; that is not implemented yet.
+**Security boundary:** The AppContainer backend is not implemented or verified
+yet. Plugin execution remains disabled until Windows CI proves the isolation
+properties with negative tests for filesystem access, network access,
+credential access, and child-process creation. Process separation alone is not
+a security sandbox.
 
 Account integration hardening rejects unknown provider identifiers, validates
 single-recipient email addresses, and caps remote list requests. Windows CI
