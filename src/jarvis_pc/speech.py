@@ -1,8 +1,8 @@
-"""Optional offline speech input/output adapters.
+"""Continuous offline wake-word and command recognition using Vosk.
 
-Speech input is push-to-talk only. No microphone is opened in standby.
-Install the optional voice dependencies and place a Vosk Russian model in
-models/vosk-model-small-ru-0.22, or set JARVIS_VOSK_MODEL to its directory.
+The audio stream stays open while the listener is enabled. In standby the
+recognizer is constrained to the wake phrase only; after "Джарвис" it
+temporarily switches to full Russian command recognition.
 """
 from __future__ import annotations
 
@@ -10,18 +10,21 @@ import json
 import os
 import threading
 from pathlib import Path
+from typing import Iterator
 
 DEFAULT_MODEL = Path(__file__).resolve().parents[2] / "models" / "vosk-model-small-ru-0.22"
+SAMPLE_RATE = 16_000
+WAKE_GRAMMAR = json.dumps(["джарвис", "[unk]"], ensure_ascii=False)
 
 
-def recognize_once(seconds: int = 5) -> str:
-    """Record a short utterance and decode it locally with Vosk."""
+def listen_continuously(stop_event: threading.Event) -> Iterator[tuple[str, str]]:
+    """Yield wake/command/error events while keeping one microphone stream open."""
     try:
         import sounddevice as sd
         from vosk import KaldiRecognizer, Model
     except ImportError as exc:
         raise RuntimeError(
-            'Голосовой ввод не установлен. Выполните: pip install -e ".[voice]"'
+            'Голосовой модуль не установлен. Выполните: pip install -e ".[voice]"'
         ) from exc
 
     model_path = Path(os.environ.get("JARVIS_VOSK_MODEL", str(DEFAULT_MODEL)))
@@ -31,19 +34,40 @@ def recognize_once(seconds: int = 5) -> str:
             f"{DEFAULT_MODEL} или задайте JARVIS_VOSK_MODEL."
         )
 
-    sample_rate = 16_000
     model = Model(str(model_path))
-    recognizer = KaldiRecognizer(model, sample_rate)
-    audio = sd.rec(
-        int(seconds * sample_rate),
-        samplerate=sample_rate,
-        channels=1,
+    wake_recognizer = KaldiRecognizer(model, SAMPLE_RATE, WAKE_GRAMMAR)
+    command_recognizer = None
+    awaiting_command = False
+
+    with sd.RawInputStream(
+        samplerate=SAMPLE_RATE,
+        blocksize=4000,
         dtype="int16",
-    )
-    sd.wait()
-    recognizer.AcceptWaveform(audio.tobytes())
-    result = json.loads(recognizer.FinalResult())
-    return str(result.get("text", "")).strip()
+        channels=1,
+    ) as stream:
+        while not stop_event.is_set():
+            data, overflowed = stream.read(4000)
+            if overflowed:
+                continue
+
+            if not awaiting_command:
+                if wake_recognizer.AcceptWaveform(data):
+                    heard = json.loads(wake_recognizer.Result()).get("text", "").lower()
+                    if "джарвис" in heard:
+                        awaiting_command = True
+                        command_recognizer = KaldiRecognizer(model, SAMPLE_RATE)
+                        yield ("wake", "Слушаю команду.")
+                continue
+
+            if command_recognizer is not None and command_recognizer.AcceptWaveform(data):
+                command = str(json.loads(command_recognizer.Result()).get("text", "")).strip()
+                if command:
+                    yield ("command", command)
+                else:
+                    yield ("empty", "Команда не распознана.")
+                awaiting_command = False
+                command_recognizer = None
+                wake_recognizer = KaldiRecognizer(model, SAMPLE_RATE, WAKE_GRAMMAR)
 
 
 class SpeechOutput:
