@@ -486,8 +486,9 @@ def _run_plugin_native(
             (plugin_dir, "OI)(CI)(RX", True),
             (temp_path, "OI)(CI)(M", True),
         ):
-            _grant_access(access_path, sid_text, permission, recursive=recursive)
+            # Record first: icacls /C can partially apply an ACL before failing.
             granted_paths.append((access_path, recursive))
+            _grant_access(access_path, sid_text, permission, recursive=recursive)
 
         security = SECURITY_CAPABILITIES(sid, None, 0, 0)
         child_policy = wintypes.DWORD(PROCESS_CREATION_CHILD_PROCESS_RESTRICTED)
