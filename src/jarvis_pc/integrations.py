@@ -169,3 +169,28 @@ def list_upcoming_events(max_results: int = 10) -> list[dict[str, str]]:
         raise
     except Exception as exc:
         raise IntegrationError(f"Не удалось прочитать календарь: {exc}") from exc
+
+
+def list_github_repositories(max_results: int = 10) -> list[dict[str, str]]:
+    token = _read_secret(GITHUB_KEY)
+    if not token:
+        raise IntegrationError("Сначала подключите GitHub в настройках.")
+    try:
+        import requests
+        response = requests.get(
+            "https://api.github.com/user/repos",
+            headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"},
+            params={"per_page": max(1, min(max_results, 50)), "sort": "updated"},
+            timeout=12,
+        )
+        response.raise_for_status()
+        return [
+            {
+                "name": item.get("full_name", ""),
+                "description": item.get("description") or "Без описания",
+                "url": item.get("html_url", ""),
+            }
+            for item in response.json()
+        ]
+    except Exception as exc:
+        raise IntegrationError(f"Не удалось получить репозитории GitHub: {exc}") from exc
