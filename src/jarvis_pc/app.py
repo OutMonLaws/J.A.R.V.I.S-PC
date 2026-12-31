@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 import threading
+from pathlib import Path
 from datetime import datetime
 
 from PySide6.QtCore import QDateTime, QThread, Qt, Signal, QTimer
@@ -63,7 +64,7 @@ class PingWorker(QThread):
     def measure_ping() -> float:
         try:
             ping_exe = str(
-                __import__("pathlib").Path(
+                Path(
                     os.environ.get("SystemRoot", r"C:\\Windows")
                 ) / "System32" / "PING.EXE"
             )
