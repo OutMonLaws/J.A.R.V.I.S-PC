@@ -246,7 +246,6 @@ def _create_environment(
     current_dir: Path,
     extra_paths: tuple[Path, ...],
     kernel32,
-    container_data: Path,
 ) -> ctypes.Array:
     """Build a minimal environment with the AppContainer's own profile paths."""
     system_root = os.environ.get("SystemRoot", r"C:\Windows")
@@ -279,9 +278,11 @@ def _create_environment(
     entries.update({
         "SystemRoot": system_root,
         "WINDIR": system_root,
-        "LOCALAPPDATA": str(container_data),
-        "APPDATA": str(container_data / "Roaming"),
-        "USERPROFILE": str(container_data),
+        # CreateProcessW needs the caller's LOCALAPPDATA to locate the
+        # AppContainer profile. The AppContainer token still enforces ACLs.
+        "LOCALAPPDATA": os.environ.get(
+            "LOCALAPPDATA", str(Path.home() / "AppData" / "Local")
+        ),
         "TEMP": str(temp_dir.parent),
         "TMP": str(temp_dir.parent),
         "PATH": str(Path(sys.executable).parent),
@@ -397,7 +398,7 @@ def run_plugin(
                 str(plugin_file), str(request_path), str(response_path),
             ])
         )
-        environment = _create_environment(temp_path, plugin_dir, (python, runner), kernel32, container_data)
+        environment = _create_environment(temp_path, plugin_dir, (python, runner), kernel32)
         flags = (
             EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED
             | CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT
