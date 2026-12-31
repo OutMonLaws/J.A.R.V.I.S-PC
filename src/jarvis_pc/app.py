@@ -106,10 +106,16 @@ class IntegrationsDialog(QMessageBox):
         self.google_button = self.addButton("Подключить Gmail + Calendar", QMessageBox.ButtonRole.ActionRole)
         self.disconnect_github_button = self.addButton("Отключить GitHub", QMessageBox.ButtonRole.DestructiveRole)
         self.disconnect_google_button = self.addButton("Отключить Google", QMessageBox.ButtonRole.DestructiveRole)
+        self.github_repos_button = self.addButton("Мои репозитории", QMessageBox.ButtonRole.ActionRole)
+        self.gmail_button = self.addButton("Последние письма", QMessageBox.ButtonRole.ActionRole)
+        self.calendar_button = self.addButton("Ближайшие события", QMessageBox.ButtonRole.ActionRole)
         self.github_button.clicked.connect(self.connect_github)
         self.google_button.clicked.connect(self.connect_google)
         self.disconnect_github_button.clicked.connect(lambda: self.disconnect_provider("github"))
         self.disconnect_google_button.clicked.connect(lambda: self.disconnect_provider("google"))
+        self.github_repos_button.clicked.connect(self.show_repositories)
+        self.gmail_button.clicked.connect(self.show_emails)
+        self.calendar_button.clicked.connect(self.show_events)
         self.refresh_status()
 
     def refresh_status(self) -> None:
@@ -143,6 +149,35 @@ class IntegrationsDialog(QMessageBox):
         except integrations.IntegrationError as exc:
             QMessageBox.critical(self, "Ошибка Google", str(exc))
         self.refresh_status()
+
+    def show_repositories(self) -> None:
+        try:
+            items = integrations.list_github_repositories()
+            details = "\n".join(f"{item['name']} — {item['description']}" for item in items)
+            QMessageBox.information(self, "GitHub", details or "Репозитории не найдены.")
+        except integrations.IntegrationError as exc:
+            QMessageBox.critical(self, "GitHub", str(exc))
+
+    def show_emails(self) -> None:
+        try:
+            items = integrations.list_recent_emails()
+            details = "\n\n".join(
+                f"{item['subject']}\nОт: {item['from']}\n{item['date']}" for item in items
+            )
+            QMessageBox.information(self, "Gmail — последние письма", details or "Входящих писем нет.")
+        except integrations.IntegrationError as exc:
+            QMessageBox.critical(self, "Gmail", str(exc))
+
+    def show_events(self) -> None:
+        try:
+            items = integrations.list_upcoming_events()
+            details = "\n".join(f"{item['start']} — {item['summary']}" for item in items)
+            QMessageBox.information(
+                self, "Google Calendar — ближайшие события",
+                details or "Предстоящих событий нет.",
+            )
+        except integrations.IntegrationError as exc:
+            QMessageBox.critical(self, "Google Calendar", str(exc))
 
     def disconnect_provider(self, provider: str) -> None:
         integrations.disconnect(provider)
