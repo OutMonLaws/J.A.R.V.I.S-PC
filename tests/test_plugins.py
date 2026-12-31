@@ -225,3 +225,32 @@ def test_startup_rejects_oversized_manifest(tmp_path):
     manager = PluginManager(plugin_root)
 
     assert manager.list_plugins() == []
+
+
+def test_startup_skips_symlinked_plugin_manifest(tmp_path):
+    import os
+
+    plugin_root = tmp_path / "installed"
+    plugin_dir = plugin_root / "linked_manifest"
+    plugin_dir.mkdir(parents=True)
+    outside_manifest = tmp_path / "manifest.json"
+    outside_manifest.write_text(json.dumps({
+        "id": "linked_manifest",
+        "name": "Linked",
+        "version": "1.0",
+        "description": "External manifest",
+        "entrypoint": "plugin.py",
+        "commands": ["внешняя команда"],
+        "permissions": [],
+    }), encoding="utf-8")
+    (plugin_dir / "plugin.py").write_text(
+        "def handle(command): return 'ok'\\n", encoding="utf-8"
+    )
+    try:
+        os.symlink(outside_manifest, plugin_dir / "manifest.json")
+    except (OSError, NotImplementedError):
+        pytest.skip("File symlinks are unavailable on this runner.")
+
+    manager = PluginManager(plugin_root)
+
+    assert manager.list_plugins() == []
