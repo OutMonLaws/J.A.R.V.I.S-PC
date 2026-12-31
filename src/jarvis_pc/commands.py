@@ -85,6 +85,8 @@ class CommandRouter:
             return "Обнаружены браузеры: " + ", ".join(labels) + "."
 
         if normalized in {"открой youtube", "открой ютуб", "запусти youtube", "запусти ютуб"}:
+            if self.preferred_browser:
+                return browser_control.launch_browser(self.preferred_browser, "https://www.youtube.com/")
             try:
                 webbrowser.open("https://www.youtube.com/")
             except Exception as exc:
@@ -99,6 +101,8 @@ class CommandRouter:
             return "Открыл результаты поиска случайного видео. Выберите ролик для воспроизведения."
 
         if normalized in {"открой браузер", "запусти браузер"}:
+            if self.preferred_browser:
+                return browser_control.launch_browser(self.preferred_browser)
             if platform.system() != "Windows":
                 return "Эта команда доступна только в Windows 11."
             try:
