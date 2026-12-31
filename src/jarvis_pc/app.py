@@ -267,6 +267,7 @@ class JarvisWindow(QMainWindow):
         layout.addWidget(metrics_title)
         layout.addLayout(metrics_grid)
         layout.addLayout(command_row)
+        layout.addWidget(self.integrations_button)
         layout.addWidget(self.listener_button)
         layout.addWidget(terminal_title)
         layout.addWidget(self.terminal)
