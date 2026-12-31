@@ -2,9 +2,18 @@
 
 A modular desktop voice assistant for Windows 11.
 
+## Current features
+
+- Animated desktop core with manual activation and standby modes.
+- Offline local command router with an explicit allow-list.
+- Live CPU and RAM utilization monitoring.
+- Live network upload and download throughput monitoring.
+- Timestamped event log.
+- Windows CI checks for Python syntax and automated tests.
+
 ## Design principles
 
-- **Offline-first:** local commands and core desktop features work without an internet connection.
+- **Offline-first:** local commands and system monitoring work without an internet connection.
 - **Optional cloud AI:** network-backed reasoning and web features are add-ons, never a dependency for local control.
 - **Explicit permissions:** sensitive actions require confirmation; no unrestricted shell execution.
 - **Modular architecture:** voice, UI, local actions, system monitoring, and cloud providers remain separate.
@@ -21,4 +30,6 @@ pip install -e .
 python -m jarvis_pc
 ```
 
-The first milestone is a launchable desktop shell. Voice recognition, wake-word detection, system monitoring, and cloud providers will be added as isolated modules.
+## Current limitations
+
+Voice activation, speech recognition, speech synthesis, ping measurement, cloud AI, and the plugin manager are not implemented yet. The installer will be created only after the application has been implemented and tested.
