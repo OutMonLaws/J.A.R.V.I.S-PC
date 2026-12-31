@@ -138,10 +138,7 @@ def test_control_browser_sends_expected_hotkey_to_selected_window(monkeypatch):
     class Windll:
         user32 = User32()
 
-    class Ctypes:
-        windll = Windll()
-
-    monkeypatch.setattr("ctypes.windll", Ctypes(), raising=False)
+    monkeypatch.setattr("ctypes.windll", Windll(), raising=False)
     assert "предыдущую страницу" in browser_control.control_browser("chrome", "back")
     assert calls == [(0x12, 0x25)]
 
@@ -149,7 +146,7 @@ def test_control_browser_sends_expected_hotkey_to_selected_window(monkeypatch):
 def test_control_browser_requires_existing_selected_browser_window(monkeypatch):
     monkeypatch.setattr(browser_control.platform, "system", lambda: "Windows")
     monkeypatch.setattr(browser_control, "_find_browser_window", lambda key: None)
-    assert "сначала откройте браузер" in browser_control.control_browser("chrome", "back")
+    assert "сначала откройте браузер" in browser_control.control_browser("chrome", "back").casefold()
 
 
 def test_control_browser_rejects_unknown_action(monkeypatch):
