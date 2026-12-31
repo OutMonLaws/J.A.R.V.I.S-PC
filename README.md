@@ -54,6 +54,14 @@ Open **ПОДКЛЮЧЕНИЯ: GITHUB / GMAIL / CALENDAR** in the main window.
   file in J.A.R.V.I.S; a Google sign-in page will open. One Google authorization
   connects both services.
 
+After connecting accounts, voice commands are available:
+- **«Джарвис» → «Проверь почту»** — shows recent inbox messages.
+- **«Джарвис» → «Какие у меня сегодня события»** — shows upcoming Calendar events.
+- **«Джарвис» → «Мои репозитории»** — lists GitHub repositories.
+
+These account lookups run in a background worker so the main window stays responsive.
+They are read-only; the assistant does not send email or modify calendar events.
+
 Tokens and OAuth refresh credentials are stored through Windows Credential
 Manager using the keyring library. The OAuth JSON file is read locally and is
 not copied into the repository. Never commit tokens, OAuth client files, or
