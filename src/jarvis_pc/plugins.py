@@ -9,6 +9,8 @@ import json
 import re
 import shutil
 import sys
+import time
+import threading
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -20,6 +22,8 @@ MAX_ARCHIVE_BYTES = 3 * 1024 * 1024
 MAX_COMMAND_CHARS = 4096
 MAX_RESULT_CHARS = 16384
 PLUGIN_TIMEOUT_SECONDS = 3
+MAX_INSTALL_ATTEMPTS_PER_MINUTE = 5
+MAX_PACKAGE_FILE_BYTES = 4 * 1024 * 1024
 PLUGIN_ID = re.compile(r"^[a-z][a-z0-9_-]{1,39}$")
 
 RESERVED_COMMANDS = {
@@ -60,13 +64,29 @@ class PluginManager:
         self.plugin_dir = Path(plugin_dir)
         self.plugin_dir.mkdir(parents=True, exist_ok=True)
         self._loaded: dict[str, dict[str, Any]] = {}
+        self._install_lock = threading.Lock()
+        self._install_attempts: list[float] = []
         self.load_installed()
 
     def install(self, package: str | Path) -> dict[str, Any]:
         package = Path(package)
+        now = time.monotonic()
+        with self._install_lock:
+            self._install_attempts = [
+                attempt for attempt in self._install_attempts if now - attempt < 60.0
+            ]
+            if len(self._install_attempts) >= MAX_INSTALL_ATTEMPTS_PER_MINUTE:
+                raise PluginError(
+                    "Слишком много попыток установки плагинов. Подождите минуту."
+                )
+            # Count failed attempts too, so malformed packages cannot be used
+            # to force unbounded ZIP parsing and filesystem work.
+            self._install_attempts.append(now)
         if package.suffix.lower() != ".jarvisplugin":
             raise PluginError("Ожидается файл с расширением .jarvisplugin.")
         try:
+            if package.stat().st_size > MAX_PACKAGE_FILE_BYTES:
+                raise PluginError("Размер архива плагина превышает 4 МБ.")
             with zipfile.ZipFile(package) as archive:
                 entries = archive.infolist()
                 names = [info.filename for info in entries]
