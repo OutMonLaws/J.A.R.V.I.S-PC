@@ -33,6 +33,104 @@ def audio_error_message(exc: Exception) -> str:
     return f"Ошибка микрофона: {detail or exc.__class__.__name__}"
 
 
+def _float_samples_to_pcm16(samples: tuple[float, ...]) -> bytes:
+    """Convert normalized float PCM to little-endian signed 16-bit PCM."""
+    from array import array
+    import sys
+
+    pcm = array("h", (
+        max(-32768, min(32767, round(float(sample) * 32767)))
+        for sample in samples
+    ))
+    if sys.byteorder != "little":
+        pcm.byteswap()
+    return pcm.tobytes()
+
+
+def _listen_with_aec(model, stop_event: threading.Event) -> Iterator[tuple[str, str]]:
+    """Capture synchronized speaker reference + microphone and feed cleaned PCM to Vosk."""
+    import queue
+    from echoff import AecCapture, AecConfig
+
+    frames: queue.Queue = queue.Queue(maxsize=25)
+
+    def enqueue_frame(frame) -> None:
+        # Never block Echoff's real-time pairing thread on a slow recognizer.
+        try:
+            frames.put_nowait(frame)
+        except queue.Full:
+            try:
+                frames.get_nowait()
+            except queue.Empty:
+                pass
+            try:
+                frames.put_nowait(frame)
+            except queue.Full:
+                pass
+
+    while not stop_event.is_set():
+        capture = AecCapture(
+            AecConfig(stream_delay_ms=50, noise_suppression=True),
+            on_frame=enqueue_frame,
+            console_diagnostics=False,
+        )
+        try:
+            capture.start()
+            yield ("aec_ready", "WebRTC AEC: синхронизированный захват микрофона и динамиков активен.")
+            wake_recognizer = None
+            command_recognizer = None
+            awaiting_command = False
+            while not stop_event.is_set():
+                capture.raise_if_failed()
+                try:
+                    frame = frames.get(timeout=0.1)
+                except queue.Empty:
+                    continue
+                if not frame.microphone_present:
+                    continue
+                audio = _float_samples_to_pcm16(frame.microphone_clean)
+                if not awaiting_command:
+                    if wake_recognizer is None:
+                        wake_recognizer = KaldiRecognizer(model, 48_000, WAKE_GRAMMAR)
+                    partial = json.loads(wake_recognizer.PartialResult()).get(
+                        "partial", ""
+                    ).lower()
+                    complete = wake_recognizer.AcceptWaveform(audio)
+                    heard = ""
+                    if complete:
+                        heard = json.loads(wake_recognizer.Result()).get(
+                            "text", ""
+                        ).lower()
+                    if "джарвис" in partial or "джарвис" in heard:
+                        awaiting_command = True
+                        command_recognizer = KaldiRecognizer(model, 48_000)
+                        yield ("wake", "Слушаю команду.")
+                    continue
+
+                if command_recognizer is not None and command_recognizer.AcceptWaveform(audio):
+                    command = str(
+                        json.loads(command_recognizer.Result()).get("text", "")
+                    ).strip()
+                    if command:
+                        yield ("command", command)
+                    else:
+                        yield ("empty", "Команда не распознана.")
+                    awaiting_command = False
+                    command_recognizer = None
+                    wake_recognizer = KaldiRecognizer(model, 48_000, WAKE_GRAMMAR)
+        except Exception as exc:
+            if stop_event.is_set():
+                break
+            yield ("audio_error", f"AEC/микрофон: {audio_error_message(exc)}")
+            if stop_event.wait(RECONNECT_DELAY):
+                break
+        finally:
+            try:
+                capture.stop()
+            except Exception:
+                pass
+
+
 def listen_continuously(
     stop_event: threading.Event,
     speaking_event: threading.Event | None = None,
@@ -54,6 +152,16 @@ def listen_continuously(
         )
 
     model = Model(str(model_path))
+    try:
+        import echoff  # noqa: F401
+    except ImportError:
+        # Keep basic wake-word recognition available if the optional AEC extra
+        # was not installed. This path suppresses recognition during TTS.
+        pass
+    else:
+        yield from _listen_with_aec(model, stop_event)
+        return
+
     while not stop_event.is_set():
         wake_recognizer = KaldiRecognizer(model, SAMPLE_RATE, WAKE_GRAMMAR)
         command_recognizer = None
