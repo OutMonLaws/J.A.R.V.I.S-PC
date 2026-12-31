@@ -633,6 +633,7 @@ def _run_plugin_native(
                 kernel32.CloseHandle(handle)
         if attr_initialized and attr_list:
             kernel32.DeleteProcThreadAttributeList(attr_list)
+        cleanup_error: str | None = None
         if sid and sid_text:
             cleanup_errors: list[str] = []
             for access_path, recursive in reversed(granted_paths):
@@ -642,12 +643,14 @@ def _run_plugin_native(
                     cleanup_errors.append(str(exc))
             advapi32.FreeSid(sid)
             if cleanup_errors:
-                raise AppContainerError(
+                cleanup_error = (
                     "Не удалось полностью отозвать временные ACL AppContainer: "
                     + "; ".join(cleanup_errors)
                 )
         if temp_path:
             shutil.rmtree(temp_path, ignore_errors=True)
+        if cleanup_error:
+            raise AppContainerError(cleanup_error)
 
 
 class _FILETIME(ctypes.Structure):
