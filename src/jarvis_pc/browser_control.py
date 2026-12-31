@@ -257,9 +257,11 @@ def _send_text(value: str) -> None:
         _fields_ = [("type", wintypes.DWORD), ("union", InputUnion)]
 
     user32 = ctypes.windll.user32
-    for char in value:
-        down = Input(type=1, ki=KeyboardInput(0, ord(char), 0x0004, 0, 0))
-        up = Input(type=1, ki=KeyboardInput(0, ord(char), 0x0004 | 0x0002, 0, 0))
+    encoded = value.encode("utf-16-le")
+    for offset in range(0, len(encoded), 2):
+        code_unit = int.from_bytes(encoded[offset:offset + 2], "little")
+        down = Input(type=1, ki=KeyboardInput(0, code_unit, 0x0004, 0, 0))
+        up = Input(type=1, ki=KeyboardInput(0, code_unit, 0x0004 | 0x0002, 0, 0))
         events = (Input * 2)(down, up)
         if user32.SendInput(2, events, ctypes.sizeof(Input)) != 2:
             raise OSError("Windows не приняла все события ввода текста.")
