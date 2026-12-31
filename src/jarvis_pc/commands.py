@@ -87,6 +87,34 @@ class CommandRouter:
 
         return "Неизвестная команда. Скажите «помощь», чтобы увидеть список доступных команд."
 
+    def handle_sequence(self, command: str) -> str | None:
+        """Run a bounded chain of allow-listed commands in order; stop on first failure."""
+        import re
+
+        if not isinstance(command, str) or len(command) > 2_000:
+            return "Цепочка слишком длинная или имеет неверный формат."
+        parts = [part.strip(" .") for part in re.split(
+            r"\\s*(?:,\\s*затем\\s+|\\s+затем\\s+|\\s+потом\\s+|"
+            r"\\s+после этого\\s+|\\s+и\\s+)\\s*",
+            command,
+            flags=re.IGNORECASE,
+        ) if part.strip(" .")]
+        if len(parts) < 2:
+            return None
+        if len(parts) > 8:
+            return "В одной цепочке допускается не более 8 действий."
+
+        results: list[str] = []
+        for index, part in enumerate(parts, start=1):
+            result = self.handle(part)
+            if result.startswith("Неизвестная команда") or result.startswith("Не удалось") or result.startswith("Эта команда доступна"):
+                return (
+                    f"Цепочка остановлена на шаге {index} из {len(parts)}: «{part}». "
+                    f"{result} Уже выполнено: {index - 1} шаг(а/ов)."
+                )
+            results.append(f"{index}. {result}")
+        return "Цепочка выполнена по порядку:\\n" + "\\n".join(results)
+
     @staticmethod
     def _system_executable(name: str) -> str:
         """Resolve trusted Windows tools by absolute path, never via PATH/CWD."""
