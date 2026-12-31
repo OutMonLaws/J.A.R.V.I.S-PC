@@ -90,12 +90,25 @@ user while the consent screen is in testing mode.
 J.A.R.V.I.S supports standalone `.jarvisplugin` files. To install one, open
 **УПРАВЛЕНИЕ ПЛАГИНАМИ** and select the file, or drag the file onto the main
 J.A.R.V.I.S window. Confirm the security prompt. Installed plugin manifests are validated at startup and can be removed from the same plugin screen.
-Plugin source code is not imported into the main GUI process. Package
-validation and installation are enabled, but plugin execution is currently
-disabled. A matching command returns a clear blocked status; plugin code is
-not started at all. This fail-closed interlock prevents installed plugins
-from running with the user's normal Windows permissions while the real sandbox
-is being implemented and tested.
+Plugin source code is not imported into the main GUI process. Each plugin gets
+its own Windows AppContainer profile and SID. The child process is created with
+no network capabilities, an explicit child-process restriction, and a Job
+Object that enforces memory, CPU-time, wall-clock, and process-tree cleanup
+limits. The process token is checked for AppContainer status and the exact
+plugin SID before it is resumed. Only the Python runtime, the selected plugin
+files, and its private AppContainer temporary area receive explicit access.
+If any required control fails, the plugin is not launched; there is no
+same-user fallback.
+
+AppContainer execution requires an interactive Windows desktop. Background
+service sessions are rejected because Windows may fail to initialize USER32
+for AppContainer processes there. The Windows GitHub Actions runner uses a
+non-interactive service session, so its real isolation test is skipped there.
+**The AppContainer implementation is present, but its filesystem/network/
+credential isolation still needs a successful test in an interactive Windows
+11 session before it should be described as fully verified.** Run
+`python -m pytest tests/test_appcontainer.py -q` from a normal signed-in
+Windows desktop session to exercise the negative security tests.
 
 A package is a ZIP archive renamed to `.jarvisplugin`. Version 1 accepts exactly
 two files at its root:
@@ -136,12 +149,6 @@ Each package is limited to 2 MB per file and 3 MB total when unpacked. Duplicate
 archive entries, duplicate command phrases, and commands already owned by
 J.A.R.V.I.S or another installed plugin are rejected. This prevents a plugin
 from shadowing built-in commands such as «помощь», «время», or mail/calendar actions.
-
-**Security boundary:** The AppContainer backend is not implemented or verified
-yet. Plugin execution remains disabled until Windows CI proves the isolation
-properties with negative tests for filesystem access, network access,
-credential access, and child-process creation. Process separation alone is not
-a security sandbox.
 
 Account integration hardening rejects unknown provider identifiers, validates
 single-recipient email addresses, and caps remote list requests. Windows CI
