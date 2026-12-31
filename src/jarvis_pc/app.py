@@ -67,7 +67,7 @@ class PingWorker(QThread):
                 shell=False,
                 check=False,
             )
-            match = re.search(r"time[=<]\\s*(\\d+)\\s*ms", result.stdout, re.IGNORECASE)
+            match = re.search(r"time[=<]\s*(\d+)\s*ms", result.stdout, re.IGNORECASE)
             if result.returncode == 0 and match:
                 return float(match.group(1))
             if result.returncode == 0 and re.search(r"time<1ms", result.stdout, re.IGNORECASE):
