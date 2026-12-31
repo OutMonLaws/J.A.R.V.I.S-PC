@@ -444,10 +444,12 @@ class PluginsDialog(QDialog):
     def install_package(self, path: str) -> None:
         answer = QMessageBox.warning(
             self, "Проверка безопасности плагина",
-            "Плагин содержит исполняемый код Python. Файл будет установлен, но запуск кода "
-            "временно заблокирован до внедрения и проверки настоящей песочницы Windows "
-            "AppContainer. J.A.R.V.I.S не будет запускать плагин с обычными правами вашей "
-            "учётной записи. Продолжить установку?",
+            "Плагин содержит исполняемый код Python. Он запускается только в отдельном "
+            "Windows AppContainer: без сетевых capabilities, с запретом дочерних процессов, "
+            "проверкой SID и лимитами ресурсов. Доступ к файлам выдаётся точечно. Если "
+            "AppContainer или интерактивный рабочий стол недоступен, запуск блокируется. "
+            "Проверка изоляции на этой версии ещё экспериментальная. Устанавливайте только "
+            "код, которому доверяете. Продолжить?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
@@ -457,7 +459,7 @@ class PluginsDialog(QDialog):
             manifest = self.manager.install(path)
             QMessageBox.information(
                 self, "Плагин установлен",
-                f"{manifest['name']} v{manifest['version']} установлен. Запуск заблокирован до готовности AppContainer.",
+                f"{manifest['name']} v{manifest['version']} установлен. Запуск разрешён только через Windows AppContainer.",
             )
         except Exception as exc:
             QMessageBox.critical(self, "Ошибка установки", str(exc))
