@@ -1,6 +1,8 @@
 """Main desktop window for J.A.R.V.I.S-PC."""
 from __future__ import annotations
 
+import re
+import subprocess
 import sys
 import threading
 from datetime import datetime
@@ -39,6 +41,45 @@ class WakeWordWorker(QThread):
         self.stop_event.set()
 
 
+class PingWorker(QThread):
+    latency_updated = Signal(float)
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.stop_event = threading.Event()
+
+    def run(self) -> None:
+        while not self.stop_event.is_set():
+            latency = self.measure_ping()
+            self.latency_updated.emit(latency)
+            self.stop_event.wait(5)
+
+    @staticmethod
+    def measure_ping() -> float:
+        try:
+            result = subprocess.run(
+                ["ping", "-n", "1", "-w", "1500", "1.1.1.1"],
+                capture_output=True,
+                text=True,
+                encoding="cp866",
+                errors="replace",
+                timeout=2,
+                shell=False,
+                check=False,
+            )
+            match = re.search(r"time[=<]\\s*(\\d+)\\s*ms", result.stdout, re.IGNORECASE)
+            if result.returncode == 0 and match:
+                return float(match.group(1))
+            if result.returncode == 0 and re.search(r"time<1ms", result.stdout, re.IGNORECASE):
+                return 1.0
+        except (OSError, subprocess.SubprocessError):
+            pass
+        return -1.0
+
+    def stop(self) -> None:
+        self.stop_event.set()
+
+
 class JarvisWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
@@ -49,6 +90,7 @@ class JarvisWindow(QMainWindow):
         self.monitor = SystemMonitor()
         self.speech = SpeechOutput()
         self.listener: WakeWordWorker | None = None
+        self.ping_worker = PingWorker(self)
 
         root = QWidget(self)
         layout = QVBoxLayout(root)
@@ -87,7 +129,8 @@ class JarvisWindow(QMainWindow):
         metrics_grid.setSpacing(8)
         self.metric_values: dict[str, QLabel] = {}
         for index, (name, initial) in enumerate([
-            ("CPU", "— %"), ("RAM", "— %"), ("DOWNLOAD", "— Mbps"), ("UPLOAD", "— Mbps")
+            ("CPU", "— %"), ("RAM", "— %"), ("DOWNLOAD", "— Mbps"), ("UPLOAD", "— Mbps"),
+            ("PING", "— ms")
         ]):
             tile = QWidget()
             tile.setStyleSheet(
@@ -160,6 +203,8 @@ class JarvisWindow(QMainWindow):
         self.metrics_timer.timeout.connect(self.update_metrics)
         self.metrics_timer.start(1000)
         self.update_metrics()
+        self.ping_worker.latency_updated.connect(self.update_ping)
+        self.ping_worker.start()
         QTimer.singleShot(300, self.start_listener)
 
     def update_metrics(self) -> None:
@@ -171,6 +216,11 @@ class JarvisWindow(QMainWindow):
         )
         self.metric_values["DOWNLOAD"].setText(f"{snapshot.download_mbps:.2f} Mbps")
         self.metric_values["UPLOAD"].setText(f"{snapshot.upload_mbps:.2f} Mbps")
+
+    def update_ping(self, latency: float) -> None:
+        self.metric_values["PING"].setText(
+            "OFFLINE" if latency < 0 else f"{latency:.0f} ms"
+        )
 
     def toggle_core(self) -> None:
         active = not self.core.active
@@ -246,6 +296,8 @@ class JarvisWindow(QMainWindow):
         if self.listener is not None and self.listener.isRunning():
             self.listener.stop()
             self.listener.wait(3000)
+        self.ping_worker.stop()
+        self.ping_worker.wait(3000)
         super().closeEvent(event)
 
     def log(self, message: str) -> None:
