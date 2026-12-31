@@ -109,6 +109,28 @@ def test_voice_draft_parser_rejects_unknown_or_empty_fields() -> None:
     assert parse_voice_draft_command("удали письмо", "email") is None
     assert parse_voice_draft_command("начало завтра", "event") == ("start", "завтра")
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        "кому someone@example.com, other@example.com",
+        "кому someone@example.com\\r\\nBcc: other@example.com",
+        "кому " + "a" * 250 + "@example.com",
+        "тема " + "x" * 201,
+        "название " + "x" * 201,
+        "описание " + "x" * 5001,
+        "текст " + "x" * 100001,
+    ],
+)
+def test_voice_draft_parser_rejects_unsafe_or_oversized_fields(command) -> None:
+    kind = "event" if command.startswith(("название ", "описание ")) else "email"
+    assert parse_voice_draft_command(command, kind) is None
+
+
+def test_voice_draft_parser_accepts_single_bounded_recipient() -> None:
+    assert parse_voice_draft_command("кому person@example.com", "email") == (
+        "recipient", "person@example.com"
+    )
+
 
 @pytest.mark.parametrize(
     "value",
