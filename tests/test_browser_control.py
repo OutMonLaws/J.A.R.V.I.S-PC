@@ -117,3 +117,41 @@ def test_random_youtube_command_keeps_its_specific_handler(monkeypatch):
     )
     assert "YouTube" in result
     assert calls == []
+
+
+
+def test_control_browser_sends_expected_hotkey_to_selected_window(monkeypatch):
+    calls = []
+    monkeypatch.setattr(browser_control.platform, "system", lambda: "Windows")
+    monkeypatch.setattr(browser_control, "_find_browser_window", lambda key: 123)
+    monkeypatch.setattr(browser_control, "_send_hotkey", lambda *keys: calls.append(keys))
+
+    class User32:
+        @staticmethod
+        def SetForegroundWindow(hwnd):
+            return True
+
+        @staticmethod
+        def GetForegroundWindow():
+            return 123
+
+    class Windll:
+        user32 = User32()
+
+    class Ctypes:
+        windll = Windll()
+
+    monkeypatch.setattr("ctypes.windll", Ctypes(), raising=False)
+    assert "предыдущую страницу" in browser_control.control_browser("chrome", "back")
+    assert calls == [(0x12, 0x25)]
+
+
+def test_control_browser_requires_existing_selected_browser_window(monkeypatch):
+    monkeypatch.setattr(browser_control.platform, "system", lambda: "Windows")
+    monkeypatch.setattr(browser_control, "_find_browser_window", lambda key: None)
+    assert "сначала откройте браузер" in browser_control.control_browser("chrome", "back")
+
+
+def test_control_browser_rejects_unknown_action(monkeypatch):
+    monkeypatch.setattr(browser_control.platform, "system", lambda: "Windows")
+    assert "не поддерживается" in browser_control.control_browser("chrome", "execute")
