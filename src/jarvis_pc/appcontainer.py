@@ -236,24 +236,6 @@ def _grant_access(path: Path, sid_text: str, permission: str, *, recursive: bool
         raise AppContainerError(f"Не удалось выдать минимальные ACL для AppContainer: {detail}")
 
 
-def _grant_traverse_ancestors(path: Path, sid_text: str) -> None:
-    """Grant traversal only on ancestors; never grant directory listing there."""
-    system_root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
-    icacls = system_root / "System32" / "icacls.exe"
-    for parent in path.parents:
-        args = [str(icacls), str(parent), "/grant", f"*{sid_text}:(X)"]
-        result = subprocess.run(
-            args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE, timeout=30, check=False, shell=False,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-        if result.returncode != 0:
-            detail = result.stderr.decode("utf-8", "replace")[-1000:]
-            raise AppContainerError(f"Не удалось настроить проход по каталогу: {detail}")
-        if parent == Path(parent.anchor):
-            break
-
-
 def _create_environment(temp_dir: Path) -> ctypes.Array:
     system_root = os.environ.get("SystemRoot", r"C:\Windows")
     entries = {
@@ -329,11 +311,9 @@ def run_plugin(
 
         # Only the interpreter/runtime and the two code directories are readable.
         _grant_access(python.parent, sid_text, "OI)(CI)(RX", recursive=True)
-        _grant_access(runner.parent, sid_text, "OI)(CI)(RX", recursive=True)
+        _grant_access(runner, sid_text, "RX", recursive=False)
         _grant_access(plugin_dir, sid_text, "OI)(CI)(RX", recursive=True)
         _grant_access(temp_path, sid_text, "OI)(CI)(M", recursive=True)
-        for allowed_path in (python.parent, runner.parent, plugin_dir, temp_path):
-            _grant_traverse_ancestors(allowed_path, sid_text)
 
         security = SECURITY_CAPABILITIES(sid, None, 0, 0)
         child_policy = wintypes.DWORD(PROCESS_CREATION_CHILD_PROCESS_RESTRICTED)
