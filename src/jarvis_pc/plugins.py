@@ -164,6 +164,10 @@ class PluginManager:
             try:
                 manifest_path = folder / "manifest.json"
                 source_path = folder / "plugin.py"
+                # Reject links inside a plugin directory as well as linked directories.
+                # Otherwise a seemingly local manifest/source could resolve outside the plugin root.
+                if manifest_path.is_symlink() or source_path.is_symlink():
+                    raise PluginError("Файлы плагина не могут быть символьными ссылками.")
                 if manifest_path.stat().st_size > MAX_PACKAGE_BYTES:
                     raise PluginError("Манифест плагина превышает допустимый размер 2 МБ.")
                 manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
