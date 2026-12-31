@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sys
+import threading
 from datetime import datetime
 
 from PySide6.QtCore import QThread, Qt, Signal, QTimer
@@ -12,19 +13,30 @@ from PySide6.QtWidgets import (
 
 from jarvis_pc.commands import CommandRouter
 from jarvis_pc.core_widget import CoreWidget
-from jarvis_pc.speech import SpeechOutput, recognize_once
+from jarvis_pc.speech import SpeechOutput, listen_continuously
 from jarvis_pc.system_monitor import SystemMonitor
 
 
-class VoiceWorker(QThread):
-    recognized = Signal(str)
+class WakeWordWorker(QThread):
+    event_received = Signal(str, str)
     failed = Signal(str)
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.stop_event = threading.Event()
 
     def run(self) -> None:
         try:
-            self.recognized.emit(recognize_once())
+            for event, value in listen_continuously(self.stop_event):
+                if self.stop_event.is_set():
+                    break
+                self.event_received.emit(event, value)
         except Exception as exc:
-            self.failed.emit(str(exc))
+            if not self.stop_event.is_set():
+                self.failed.emit(str(exc))
+
+    def stop(self) -> None:
+        self.stop_event.set()
 
 
 class JarvisWindow(QMainWindow):
@@ -36,7 +48,7 @@ class JarvisWindow(QMainWindow):
         self.router = CommandRouter()
         self.monitor = SystemMonitor()
         self.speech = SpeechOutput()
-        self.voice_worker: VoiceWorker | None = None
+        self.listener: WakeWordWorker | None = None
 
         root = QWidget(self)
         layout = QVBoxLayout(root)
@@ -46,7 +58,7 @@ class JarvisWindow(QMainWindow):
         title = QLabel("J.A.R.V.I.S")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         title.setStyleSheet("font-size: 30px; font-weight: 600; color: #9bd6ff;")
-        self.status = QLabel("SYSTEM STANDBY  •  OFFLINE COMMANDS READY")
+        self.status = QLabel("SYSTEM STARTING  •  OFFLINE MODE")
         self.status.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.status.setStyleSheet("font-size: 11px; letter-spacing: 2px; color: #91a9c0;")
         self.core = CoreWidget()
@@ -110,13 +122,12 @@ class JarvisWindow(QMainWindow):
         command_row.addWidget(self.command_input, 1)
         command_row.addWidget(self.send_button)
 
-        self.voice_button = QPushButton("ГОЛОСОВАЯ КОМАНДА · 5 СЕК")
-        self.voice_button.clicked.connect(self.start_voice_input)
-        self.voice_button.setStyleSheet(
+        self.listener_button = QPushButton("ОСТАНОВИТЬ ПРОСЛУШИВАНИЕ")
+        self.listener_button.clicked.connect(self.toggle_listener)
+        self.listener_button.setStyleSheet(
             "QPushButton { background: #16344a; color: #bce7ff; border: 1px solid #347eae; "
             "border-radius: 9px; padding: 10px 16px; font-weight: 600; }"
             "QPushButton:hover { background: #204d6b; }"
-            "QPushButton:disabled { color: #718394; background: #18232d; }"
         )
 
         terminal_title = QLabel("ЖУРНАЛ СОБЫТИЙ")
@@ -136,20 +147,20 @@ class JarvisWindow(QMainWindow):
         layout.addWidget(metrics_title)
         layout.addLayout(metrics_grid)
         layout.addLayout(command_row)
-        layout.addWidget(self.voice_button)
+        layout.addWidget(self.listener_button)
         layout.addWidget(terminal_title)
         layout.addWidget(self.terminal)
         self.setCentralWidget(root)
         self.setStyleSheet("QMainWindow, QWidget { background: #0b1420; }")
-        self.log("Система запущена. Локальный режим готов.")
-        self.log("Мониторинг CPU, RAM и сетевого трафика активен.")
-        self.log("Микрофон открывается только по нажатию голосовой кнопки.")
-        self.log("Введите «помощь», чтобы увидеть доступные команды.")
+        self.log("Система запущена. Локальные команды готовы.")
+        self.log("Ожидание ключевого слова «Джарвис» запускается автоматически.")
+        self.log("В режиме ожидания распознаватель ограничен ключевым словом.")
 
         self.metrics_timer = QTimer(self)
         self.metrics_timer.timeout.connect(self.update_metrics)
         self.metrics_timer.start(1000)
         self.update_metrics()
+        QTimer.singleShot(300, self.start_listener)
 
     def update_metrics(self) -> None:
         snapshot = self.monitor.sample()
@@ -165,40 +176,61 @@ class JarvisWindow(QMainWindow):
         active = not self.core.active
         self.core.set_active(active)
         if active:
-            self.status.setText("CORE ACTIVE  •  LOCAL MODE")
             self.core_button.setText("ДЕАКТИВИРОВАТЬ ЯДРО")
             self.log("Ядро активировано вручную.")
         else:
-            self.status.setText("SYSTEM STANDBY  •  OFFLINE COMMANDS READY")
             self.core_button.setText("АКТИВИРОВАТЬ ЯДРО")
             self.log("Ядро переведено в режим ожидания.")
+        self.status.setText("CORE ACTIVE  •  WAKE WORD LISTENER" if active
+                            else "SYSTEM STANDBY  •  WAKE WORD LISTENER")
 
-    def start_voice_input(self) -> None:
-        if self.voice_worker is not None and self.voice_worker.isRunning():
+    def start_listener(self) -> None:
+        if self.listener is not None and self.listener.isRunning():
             return
-        self.voice_button.setEnabled(False)
-        self.voice_button.setText("СЛУШАЮ · 5 СЕКУНД")
-        self.log("Микрофон открыт по запросу. Произнесите локальную команду.")
-        self.voice_worker = VoiceWorker(self)
-        self.voice_worker.recognized.connect(self.on_voice_recognized)
-        self.voice_worker.failed.connect(self.on_voice_failed)
-        self.voice_worker.finished.connect(self.on_voice_finished)
-        self.voice_worker.start()
+        self.listener = WakeWordWorker(self)
+        self.listener.event_received.connect(self.on_listener_event)
+        self.listener.failed.connect(self.on_listener_failed)
+        self.listener.finished.connect(self.on_listener_finished)
+        self.listener.start()
+        self.listener_button.setText("ОСТАНОВИТЬ ПРОСЛУШИВАНИЕ")
+        self.log("Постоянное прослушивание запущено.")
 
-    def on_voice_recognized(self, command: str) -> None:
-        if not command:
-            self.log("Речь не распознана.")
-            return
-        self.log(f"Распознано: {command}")
-        self.command_input.setText(command)
-        self.run_command()
+    def stop_listener(self) -> None:
+        if self.listener is not None and self.listener.isRunning():
+            self.listener.stop()
+            self.listener.wait(2500)
+        self.listener_button.setText("ВКЛЮЧИТЬ ПРОСЛУШИВАНИЕ")
+        self.status.setText("MICROPHONE OFF  •  LOCAL COMMANDS READY")
+        self.log("Прослушивание остановлено пользователем.")
 
-    def on_voice_failed(self, error: str) -> None:
+    def toggle_listener(self) -> None:
+        if self.listener is not None and self.listener.isRunning():
+            self.stop_listener()
+        else:
+            self.start_listener()
+
+    def on_listener_event(self, event: str, value: str) -> None:
+        if event == "wake":
+            self.status.setText("JARVIS ACTIVE  •  LISTENING FOR COMMAND")
+            self.log("Ключевое слово обнаружено. Слушаю команду.")
+            self.speech.speak("Слушаю, сэр.")
+        elif event == "command":
+            self.log(f"Распознано: {value}")
+            self.command_input.setText(value)
+            self.run_command()
+            self.status.setText("SYSTEM STANDBY  •  WAITING FOR JARVIS")
+        elif event == "empty":
+            self.log(value)
+            self.status.setText("SYSTEM STANDBY  •  WAITING FOR JARVIS")
+
+    def on_listener_failed(self, error: str) -> None:
+        self.status.setText("VOICE LISTENER UNAVAILABLE")
+        self.listener_button.setText("ПОВТОРИТЬ ЗАПУСК ПРОСЛУШИВАНИЯ")
         self.log(f"Голосовой модуль: {error}")
 
-    def on_voice_finished(self) -> None:
-        self.voice_button.setEnabled(True)
-        self.voice_button.setText("ГОЛОСОВАЯ КОМАНДА · 5 СЕК")
+    def on_listener_finished(self) -> None:
+        if self.listener is not None and self.listener.stop_event.is_set():
+            self.listener_button.setText("ВКЛЮЧИТЬ ПРОСЛУШИВАНИЕ")
 
     def run_command(self) -> None:
         command = self.command_input.text().strip()
@@ -211,8 +243,9 @@ class JarvisWindow(QMainWindow):
         self.command_input.clear()
 
     def closeEvent(self, event) -> None:
-        if self.voice_worker is not None and self.voice_worker.isRunning():
-            self.voice_worker.wait(7000)
+        if self.listener is not None and self.listener.isRunning():
+            self.listener.stop()
+            self.listener.wait(3000)
         super().closeEvent(event)
 
     def log(self, message: str) -> None:
