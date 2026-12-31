@@ -240,7 +240,9 @@ def _grant_access(path: Path, sid_text: str, permission: str, *, recursive: bool
 
 def _create_environment(temp_dir: Path) -> ctypes.Array:
     system_root = os.environ.get("SystemRoot", r"C:\Windows")
+    drive = temp_dir.drive.upper()
     entries = {
+        "=" + drive: str(temp_dir),
         "SystemRoot": system_root,
         "WINDIR": system_root,
         "TEMP": str(temp_dir),
@@ -455,7 +457,7 @@ def run_plugin(
         if attr_initialized and attr_list:
             kernel32.DeleteProcThreadAttributeList(attr_list)
         if sid:
-            kernel32.FreeSid(sid)
+            advapi32.FreeSid(sid)
         if temp_path:
             import shutil
             shutil.rmtree(temp_path, ignore_errors=True)
