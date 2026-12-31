@@ -296,6 +296,7 @@ def run_plugin(
     attr_initialized = False
     handles_to_close: list[Any] = []
     temp_path: Path | None = None
+    assigned_to_job = False
     try:
         sid, sid_text = _appcontainer_sid(plugin_id, userenv, kernel32, advapi32)
         temp_path = Path(tempfile.mkdtemp(prefix="jarvis-plugin-"))
@@ -379,6 +380,7 @@ def run_plugin(
         )
         if not kernel32.AssignProcessToJobObject(job, process_info.hProcess):
             raise _win_error("AssignProcessToJobObject")
+        assigned_to_job = True
         if kernel32.ResumeThread(process_info.hThread) == 0xFFFFFFFF:
             raise _win_error("ResumeThread")
 
@@ -414,7 +416,7 @@ def run_plugin(
         if process_info.hProcess:
             # Also cover failures between CreateProcess and job assignment:
             # never leave a suspended or partially configured process behind.
-            if job:
+            if job and assigned_to_job:
                 kernel32.TerminateJobObject(job, 0xDEAD)
             else:
                 kernel32.TerminateProcess(process_info.hProcess, 0xDEAD)
