@@ -81,6 +81,71 @@ class PingWorker(QThread):
         self.stop_event.set()
 
 
+class IntegrationWorker(QThread):
+    """Run account API requests outside the GUI thread."""
+
+    completed = Signal(str, str)
+    failed = Signal(str)
+
+    def __init__(self, action: str, parent=None) -> None:
+        super().__init__(parent)
+        self.action = action
+
+    def run(self) -> None:
+        try:
+            if self.action == "mail":
+                items = integrations.list_recent_emails()
+                details = "\\n\\n".join(
+                    f"{item['subject']}\\nОт: {item['from']}\\n{item['date']}"
+                    for item in items
+                )
+                title = "Gmail"
+                message = details or "Входящих писем нет."
+            elif self.action == "calendar":
+                items = integrations.list_upcoming_events()
+                details = "\\n".join(
+                    f"{item['start']} — {item['summary']}" for item in items
+                )
+                title = "Google Calendar"
+                message = details or "Предстоящих событий нет."
+            else:
+                items = integrations.list_github_repositories()
+                details = "\\n".join(
+                    f"{item['name']} — {item['description']}" for item in items
+                )
+                title = "GitHub"
+                message = details or "Репозитории не найдены."
+            self.completed.emit(title, message)
+        except integrations.IntegrationError as exc:
+            self.failed.emit(str(exc))
+        except Exception as exc:
+            self.failed.emit(f"Неожиданная ошибка подключения: {exc}")
+
+
+def integration_action_for(command: str) -> str | None:
+    """Map explicit Russian phrases to read-only connected-account actions."""
+    normalized = " ".join(command.lower().replace("ё", "е").split())
+    phrases = {
+        "mail": (
+            "проверь почту", "проверь мою почту", "прочитай почту",
+            "последние письма", "что в почте", "есть ли новые письма",
+        ),
+        "calendar": (
+            "какие у меня сегодня события", "что у меня сегодня",
+            "расписание", "события календаря", "ближайшие события",
+            "что в календаре",
+        ),
+        "github": (
+            "мои репозитории", "покажи репозитории", "репозитории github",
+            "мои проекты на github",
+        ),
+    }
+    for action, variants in phrases.items():
+        if normalized in variants:
+            return action
+    return None
+
+
 class IntegrationsDialog(QMessageBox):
     """Compact account connection interface."""
 
@@ -197,6 +262,7 @@ class JarvisWindow(QMainWindow):
         self.monitor = SystemMonitor()
         self.speech = SpeechOutput()
         self.listener: WakeWordWorker | None = None
+        self.integration_worker: IntegrationWorker | None = None
         self.ping_worker = PingWorker(self)
 
         root = QWidget(self)
@@ -407,10 +473,37 @@ class JarvisWindow(QMainWindow):
         if not command:
             return
         self.log(f"> {command}")
+        action = integration_action_for(command)
+        if action:
+            if self.integration_worker is not None and self.integration_worker.isRunning():
+                response = "Сэр, предыдущий запрос к подключённому сервису ещё выполняется."
+                self.log(response)
+                self.speech.speak(response)
+                return
+            self.command_input.clear()
+            self.status.setText("CONNECTING SERVICES  •  PLEASE WAIT")
+            self.log("Обращаюсь к подключённому сервису…")
+            self.integration_worker = IntegrationWorker(action, self)
+            self.integration_worker.completed.connect(self.on_integration_completed)
+            self.integration_worker.failed.connect(self.on_integration_failed)
+            self.integration_worker.start()
+            return
         response = self.router.handle(command)
         self.log(response)
         self.speech.speak(response)
         self.command_input.clear()
+
+    def on_integration_completed(self, title: str, message: str) -> None:
+        self.status.setText("SYSTEM STANDBY  •  WAITING FOR JARVIS")
+        self.log(f"{title}:\\n{message}")
+        self.speech.speak(f"{title}. Данные получены. Подробности отображены в журнале.")
+        QMessageBox.information(self, title, message)
+
+    def on_integration_failed(self, error: str) -> None:
+        self.status.setText("SYSTEM STANDBY  •  WAITING FOR JARVIS")
+        self.log(f"Ошибка подключения: {error}")
+        self.speech.speak(error)
+        QMessageBox.warning(self, "Ошибка подключения", error)
 
     def closeEvent(self, event) -> None:
         if self.listener is not None and self.listener.isRunning():
