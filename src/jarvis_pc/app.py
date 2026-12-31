@@ -482,7 +482,7 @@ class JarvisWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle("J.A.R.V.I.S-PC")
-        icon_path = Path(__file__).resolve().parent / "assets" / "jarvis-pc-logo.svg"
+        icon_path = Path(__file__).resolve().parent / "assets" / "jarvis-pc.ico"
         if icon_path.is_file():
             self.setWindowIcon(QIcon(str(icon_path)))
         self.resize(980, 790)
