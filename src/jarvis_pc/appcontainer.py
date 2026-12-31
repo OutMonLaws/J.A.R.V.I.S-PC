@@ -393,7 +393,7 @@ def run_plugin(
         ) or is_container.value != 1:
             raise AppContainerError("Проверка токена AppContainer не пройдена; запуск отменён.")
         container_info = ctypes.create_string_buffer(ctypes.sizeof(ctypes.c_void_p))
-        if not kernel32.GetTokenInformation(
+        if not advapi32.GetTokenInformation(
             token, TOKEN_APP_CONTAINER_SID, container_info,
             ctypes.sizeof(container_info), ctypes.byref(returned)
         ):
