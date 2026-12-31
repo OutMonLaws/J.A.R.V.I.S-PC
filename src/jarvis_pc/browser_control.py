@@ -179,3 +179,109 @@ def search_web(browser: str, query: str) -> str:
     if len(value) > 1_000 or any(ord(char) < 32 for char in value):
         return "Поисковый запрос слишком длинный или содержит недопустимые символы."
     return open_destination(browser, "https://www.google.com/search?q=" + quote_plus(value))
+
+
+def _find_browser_window(browser: str) -> int | None:
+    """Find a visible top-level window belonging to the selected browser process."""
+    if platform.system() != "Windows":
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    expected = _EXECUTABLES[browser].casefold()
+    user32 = ctypes.windll.user32
+    kernel32 = ctypes.windll.kernel32
+    found: list[int] = []
+    enum_callback_type = ctypes.WINFUNCTYPE(
+        wintypes.BOOL, wintypes.HWND, wintypes.LPARAM
+    )
+
+    def visit(hwnd: int, _lparam: int) -> bool:
+        if not user32.IsWindowVisible(hwnd):
+            return True
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        if not pid.value:
+            return True
+        process = kernel32.OpenProcess(0x1000, False, pid.value)  # QUERY_LIMITED_INFORMATION
+        if not process:
+            return True
+        try:
+            size = wintypes.DWORD(32768)
+            buffer = ctypes.create_unicode_buffer(size.value)
+            if kernel32.QueryFullProcessImageNameW(
+                process, 0, buffer, ctypes.byref(size)
+            ):
+                if Path(buffer.value).name.casefold() == expected:
+                    found.append(int(hwnd))
+                    return False
+        finally:
+            kernel32.CloseHandle(process)
+        return True
+
+    callback = enum_callback_type(visit)
+    user32.EnumWindows(callback, 0)
+    return found[0] if found else None
+
+
+def _send_hotkey(*keys: int) -> None:
+    """Send a short virtual-key chord to the foreground window."""
+    import ctypes
+
+    user32 = ctypes.windll.user32
+    for key in keys:
+        user32.keybd_event(key, 0, 0, 0)
+    for key in reversed(keys):
+        user32.keybd_event(key, 0, 0x0002, 0)
+
+
+def control_browser(browser: str, action: str) -> str:
+    """Control the selected browser's active window using documented keyboard shortcuts."""
+    key = browser.casefold().strip()
+    if key not in BROWSER_NAMES:
+        return f"Браузер «{browser}» пока не поддерживается."
+    if platform.system() != "Windows":
+        return "Управление окном браузера доступно только в Windows 11."
+
+    shortcuts = {
+        "back": (0x12, 0x25),             # Alt+Left
+        "forward": (0x12, 0x27),          # Alt+Right
+        "reload": (0x11, 0x52),           # Ctrl+R
+        "new_tab": (0x11, 0x54),          # Ctrl+T
+        "close_tab": (0x11, 0x57),        # Ctrl+W
+        "next_tab": (0x11, 0x09),         # Ctrl+Tab
+        "previous_tab": (0x11, 0x10, 0x09),  # Ctrl+Shift+Tab
+        "find": (0x11, 0x46),             # Ctrl+F
+        "scroll_down": (0x22,),           # PageDown
+        "scroll_up": (0x21,),             # PageUp
+        "top": (0x11, 0x24),              # Ctrl+Home
+        "bottom": (0x11, 0x23),           # Ctrl+End
+    }
+    if action not in shortcuts:
+        return "Это действие управления браузером не поддерживается."
+    hwnd = _find_browser_window(key)
+    if hwnd is None:
+        return f"Окно {BROWSER_NAMES[key]} не найдено. Сначала откройте браузер."
+    import ctypes
+
+    user32 = ctypes.windll.user32
+    if not user32.SetForegroundWindow(hwnd):
+        return "Windows не разрешила переключиться на окно браузера. Активируйте его вручную."
+    if user32.GetForegroundWindow() != hwnd:
+        return "Не удалось активировать окно выбранного браузера."
+    _send_hotkey(*shortcuts[action])
+    labels = {
+        "back": "Возвращаюсь на предыдущую страницу.",
+        "forward": "Перехожу на следующую страницу.",
+        "reload": "Обновляю страницу.",
+        "new_tab": "Открываю новую вкладку.",
+        "close_tab": "Закрываю текущую вкладку.",
+        "next_tab": "Переключаюсь на следующую вкладку.",
+        "previous_tab": "Переключаюсь на предыдущую вкладку.",
+        "find": "Открываю поиск по текущей странице.",
+        "scroll_down": "Прокручиваю страницу вниз.",
+        "scroll_up": "Прокручиваю страницу вверх.",
+        "top": "Перехожу в начало страницы.",
+        "bottom": "Перехожу в конец страницы.",
+    }
+    return labels[action]
