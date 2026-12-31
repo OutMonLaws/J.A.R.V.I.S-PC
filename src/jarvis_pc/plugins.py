@@ -87,10 +87,10 @@ class PluginManager:
 
         self._validate_manifest(manifest)
         plugin_id = manifest["id"]
-        self._validate_command_collisions(manifest)
         target = self.plugin_dir / plugin_id
         if target.exists():
             raise PluginError(f"Плагин «{plugin_id}» уже установлен.")
+        self._validate_command_collisions(manifest)
         target.mkdir(parents=True)
         try:
             (target / "manifest.json").write_text(
