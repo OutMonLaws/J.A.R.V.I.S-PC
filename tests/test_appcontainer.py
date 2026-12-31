@@ -161,3 +161,31 @@ def test_noninteractive_windows_session_fails_closed(tmp_path):
     )
     with pytest.raises(AppContainerError, match="интерактивный рабочий стол"):
         run_plugin("headless_canary", plugin_dir, "проверка")
+
+
+
+def test_revoke_access_removes_only_the_plugin_sid_grant(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from jarvis_pc import appcontainer
+
+    target = tmp_path / "runtime"
+    target.mkdir()
+    icacls = tmp_path / "icacls.exe"
+    icacls.write_bytes(b"test")
+    calls = []
+
+    monkeypatch.setattr(appcontainer, "_icacls", lambda: icacls)
+
+    def fake_run(args, **kwargs):
+        calls.append((args, kwargs))
+        return SimpleNamespace(returncode=0, stderr=b"")
+
+    monkeypatch.setattr(appcontainer.subprocess, "run", fake_run)
+    appcontainer._revoke_access(target, "S-1-15-2-12345", recursive=True)
+
+    args = calls[0][0]
+    assert args[1] == str(target)
+    assert args[2] == "/remove:g"
+    assert args[3] == "*S-1-15-2-12345"
+    assert args[-2:] == ["/T", "/C"]
+    assert calls[0][1]["shell"] is False
