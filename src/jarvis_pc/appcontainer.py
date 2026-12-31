@@ -33,6 +33,7 @@ CREATE_NO_WINDOW = 0x08000000
 CREATE_UNICODE_ENVIRONMENT = 0x00000400
 TOKEN_QUERY = 0x0008
 TOKEN_IS_APP_CONTAINER = 29
+TOKEN_APP_CONTAINER_SID = 31
 JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
 JOB_OBJECT_LIMIT_PROCESS_TIME = 0x00000002
 JOB_OBJECT_LIMIT_ACTIVE_PROCESS = 0x00000008
@@ -190,6 +191,8 @@ def _windows_apis():
         ctypes.c_void_p, ctypes.POINTER(wintypes.LPWSTR)
     ]
     advapi32.ConvertSidToStringSidW.restype = wintypes.BOOL
+    advapi32.EqualSid.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    advapi32.EqualSid.restype = wintypes.BOOL
     return kernel32, userenv, advapi32
 
 
@@ -369,6 +372,15 @@ def run_plugin(
             ctypes.sizeof(is_container), ctypes.byref(returned)
         ) or is_container.value != 1:
             raise AppContainerError("Проверка токена AppContainer не пройдена; запуск отменён.")
+        container_info = ctypes.create_string_buffer(ctypes.sizeof(ctypes.c_void_p))
+        if not kernel32.GetTokenInformation(
+            token, TOKEN_APP_CONTAINER_SID, container_info,
+            ctypes.sizeof(container_info), ctypes.byref(returned)
+        ):
+            raise _win_error("GetTokenInformation(TokenAppContainerSid)")
+        actual_sid = ctypes.c_void_p.from_buffer(container_info).value
+        if not actual_sid or not advapi32.EqualSid(actual_sid, sid):
+            raise AppContainerError("SID процесса не совпадает с SID выделенного плагину контейнера.")
 
         job = kernel32.CreateJobObjectW(None, None)
         if not job:
@@ -403,7 +415,12 @@ def run_plugin(
             raise _win_error("GetExitCodeProcess")
         if exit_code.value != 0:
             raise AppContainerError(f"Плагин завершился с кодом {exit_code.value}.")
-        if not response_path.is_file() or response_path.stat().st_size > MAX_IPC_BYTES:
+        if (
+            response_path.is_symlink()
+            or not response_path.is_file()
+            or response_path.resolve().parent != temp_path.resolve()
+            or response_path.stat().st_size > MAX_IPC_BYTES
+        ):
             raise AppContainerError("Плагин не вернул корректный ответ.")
         response = json.loads(response_path.read_text(encoding="utf-8"))
         result = response.get("result")
