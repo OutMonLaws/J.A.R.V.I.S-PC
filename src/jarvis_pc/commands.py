@@ -15,6 +15,11 @@ from jarvis_pc import browser_control
 class CommandRouter:
     """Routes a small set of explicit commands to safe local handlers."""
 
+    def __init__(self) -> None:
+        # The GUI loads the persisted preference from QSettings at startup.
+        # Keep the router safe and usable in standalone/offline contexts too.
+        self.preferred_browser: str = ""
+
     def handle(self, command: str) -> str:
         """Execute one allow-listed command."""
         normalized = " ".join(command.casefold().strip().split())
