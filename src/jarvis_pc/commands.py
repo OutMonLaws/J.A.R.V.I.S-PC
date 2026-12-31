@@ -98,16 +98,16 @@ class CommandRouter:
                 return f"Не удалось открыть YouTube: {exc}"
             return "Открываю YouTube."
 
-        direct_url = re.fullmatch(r"открой\\s+(https?://\\S+)", normalized)
+        direct_url = re.fullmatch(r"открой\s+(https?://\S+)", normalized)
         if direct_url:
             return browser_control.open_destination(self.preferred_browser, direct_url.group(1))
 
-        site_match = re.fullmatch(r"открой\\s+сайт\\s+(.+)", normalized)
+        site_match = re.fullmatch(r"открой\s+сайт\s+(.+)", normalized)
         if site_match:
             return browser_control.open_destination(self.preferred_browser, site_match.group(1))
 
         search_match = re.fullmatch(
-            r"(?:найди\\s+в\\s+интернете|поищи\\s+в\\s+интернете|загугли)\\s+(.+)",
+            r"(?:найди\s+в\s+интернете|поищи\s+в\s+интернете|загугли)\s+(.+)",
             normalized,
         )
         if search_match:
