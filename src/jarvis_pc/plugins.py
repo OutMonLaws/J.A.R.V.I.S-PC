@@ -13,6 +13,8 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
+from .appcontainer import AppContainerError, run_plugin
+
 MAX_PACKAGE_BYTES = 2 * 1024 * 1024
 MAX_ARCHIVE_BYTES = 3 * 1024 * 1024
 MAX_COMMAND_CHARS = 4096
@@ -134,6 +136,11 @@ class PluginManager:
             not isinstance(item, str) or len(item) > 64 for item in permissions
         ):
             raise PluginError("permissions должен быть списком строк.")
+        if permissions:
+            raise PluginError(
+                "Плагины пока не поддерживают разрешения: доступ к файлам, сети и аккаунтам "
+                "выдаётся только через отдельный брокер возможностей."
+            )
 
     def _validate_command_collisions(self, manifest: dict[str, Any]) -> None:
         commands = {_normalize_command(item) for item in manifest["commands"]}
@@ -184,17 +191,25 @@ class PluginManager:
         return [dict(manifest) for manifest in self._loaded.values()]
 
     def handle(self, command: str) -> str | None:
-        """Fail closed until the Windows AppContainer backend is verified."""
+        """Run a matching plugin only through the fail-closed AppContainer backend."""
         if not isinstance(command, str) or len(command) > MAX_COMMAND_CHARS:
             return None
         normalized = _normalize_command(command)
-        for manifest in self._loaded.values():
-            if normalized in {_normalize_command(item) for item in manifest["commands"]}:
-                return (
-                    f"Плагин «{manifest['name']}» установлен, но его запуск заблокирован: "
-                    "защищённая песочница Windows AppContainer ещё не прошла проверку. "
-                    "Обычный запуск с правами пользователя запрещён."
+        for plugin_id, manifest in self._loaded.items():
+            if normalized not in {_normalize_command(item) for item in manifest["commands"]}:
+                continue
+            try:
+                result = run_plugin(
+                    plugin_id, self.plugin_dir / plugin_id, command,
+                    timeout_seconds=PLUGIN_TIMEOUT_SECONDS,
                 )
+                return result[:MAX_RESULT_CHARS]
+            except AppContainerError as exc:
+                return f"Плагин «{manifest['name']}» заблокирован песочницей: {exc}"
+            except Exception:
+                # Any unexpected launcher failure must never fall back to an
+                # ordinary process running with the user's Windows token.
+                return f"Плагин «{manifest['name']}» не запущен: ошибка защитного механизма."
         return None
 
     def remove(self, plugin_id: str) -> None:
