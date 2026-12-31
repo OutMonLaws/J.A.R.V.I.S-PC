@@ -96,7 +96,7 @@ no network capabilities, an explicit child-process restriction, and a Job
 Object that enforces memory, CPU-time, wall-clock, and process-tree cleanup
 limits. The process token is checked for AppContainer status and the exact
 plugin SID before it is resumed. Only the Python runtime, the selected plugin
-files, and its private AppContainer temporary area receive explicit access.
+files, and its private AppContainer temporary area receive explicit access. Temporary ACL grants are revoked in reverse order after the child exits, including when setup fails part-way through; if ACL revocation itself fails, the invocation reports a hard error instead of silently continuing.
 If any required control fails, the plugin is not launched; there is no
 same-user fallback.
 
