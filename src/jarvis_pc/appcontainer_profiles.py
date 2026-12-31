@@ -75,12 +75,12 @@ def cleanup_stale_plugin_acl(plugin_id: str, plugin_dir: Path) -> None:
         convert_sid.restype = ctypes.c_int
         if not convert_sid(sid, ctypes.byref(sid_text)):
             raise AppContainerProfileError("Не удалось преобразовать SID профиля AppContainer.")
-        system_root = os.environ.get("SystemRoot", r"C:\\Windows")
+        system_root = os.environ.get("SystemRoot", r"C:\Windows")
         icacls = Path(system_root) / "System32" / "icacls.exe"
         if not icacls.is_file():
             raise AppContainerProfileError("Не найден системный icacls.exe.")
 
-        runtime_dir = Path(__import__("sys").executable).resolve(strict=True).parent
+        runtime_dir = Path(sys.executable).resolve(strict=True).parent
         runner = Path(__file__).with_name("plugin_runner.py").resolve(strict=True)
         targets = ((runtime_dir, True), (runner, False), (Path(plugin_dir).resolve(strict=True), True))
         for target, recursive in targets:
