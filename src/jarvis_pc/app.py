@@ -25,13 +25,14 @@ class WakeWordWorker(QThread):
     event_received = Signal(str, str)
     failed = Signal(str)
 
-    def __init__(self, parent=None) -> None:
+    def __init__(self, speaking_event: threading.Event | None = None, parent=None) -> None:
         super().__init__(parent)
         self.stop_event = threading.Event()
+        self.speaking_event = speaking_event
 
     def run(self) -> None:
         try:
-            for event, value in listen_continuously(self.stop_event):
+            for event, value in listen_continuously(self.stop_event, self.speaking_event):
                 if self.stop_event.is_set():
                     break
                 self.event_received.emit(event, value)
@@ -555,7 +556,7 @@ class JarvisWindow(QMainWindow):
     def start_listener(self) -> None:
         if self.listener is not None and self.listener.isRunning():
             return
-        self.listener = WakeWordWorker(self)
+        self.listener = WakeWordWorker(self.speech.speaking_event, self)
         self.listener.event_received.connect(self.on_listener_event)
         self.listener.failed.connect(self.on_listener_failed)
         self.listener.finished.connect(self.on_listener_finished)
