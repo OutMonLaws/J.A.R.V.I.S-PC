@@ -313,12 +313,16 @@ def _appcontainer_sid(plugin_id: str, userenv, kernel32, advapi32) -> tuple[int,
         kernel32.LocalFree(sid_text)
 
 
-def _grant_access(path: Path, sid_text: str, permission: str, *, recursive: bool) -> None:
+def _icacls() -> Path:
     system_root = os.environ.get("SystemRoot", r"C:\Windows")
     icacls = Path(system_root) / "System32" / "icacls.exe"
     if not icacls.is_file():
         raise AppContainerError("Не найден системный icacls.exe.")
-    args = [str(icacls), str(path), "/grant", f"*{sid_text}:({permission})"]
+    return icacls
+
+
+def _grant_access(path: Path, sid_text: str, permission: str, *, recursive: bool) -> None:
+    args = [str(_icacls()), str(path), "/grant", f"*{sid_text}:({permission})"]
     if recursive:
         args.extend(["/T", "/C"])
     result = subprocess.run(
@@ -329,6 +333,25 @@ def _grant_access(path: Path, sid_text: str, permission: str, *, recursive: bool
     if result.returncode != 0:
         detail = result.stderr.decode("utf-8", "replace")[-1000:]
         raise AppContainerError(f"Не удалось выдать минимальные ACL для AppContainer: {detail}")
+
+
+def _revoke_access(path: Path, sid_text: str, *, recursive: bool) -> None:
+    """Remove only this plugin SID's explicit grant after the child has exited."""
+    if not path.exists():
+        return
+    args = [str(_icacls()), str(path), "/remove:g", f"*{sid_text}"]
+    if recursive:
+        args.extend(["/T", "/C"])
+    result = subprocess.run(
+        args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE, timeout=60, check=False, shell=False,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    if result.returncode != 0:
+        detail = result.stderr.decode("utf-8", "replace")[-1000:]
+        raise AppContainerError(
+            f"Не удалось отозвать ACL AppContainer для {path}; требуется проверка прав: {detail}"
+        )
 
 
 def _create_environment(
@@ -438,6 +461,8 @@ def _run_plugin_native(
     attr_initialized = False
     handles_to_close: list[Any] = []
     temp_path: Path | None = None
+    granted_paths: list[tuple[Path, bool]] = []
+    sid_text: str | None = None
     assigned_to_job = False
     try:
         sid, sid_text = _appcontainer_sid(plugin_id, userenv, kernel32, advapi32)
@@ -455,10 +480,14 @@ def _run_plugin_native(
         )
 
         # Only the interpreter/runtime and the two code directories are readable.
-        _grant_access(python.parent, sid_text, "OI)(CI)(RX", recursive=True)
-        _grant_access(runner, sid_text, "RX", recursive=False)
-        _grant_access(plugin_dir, sid_text, "OI)(CI)(RX", recursive=True)
-        _grant_access(temp_path, sid_text, "OI)(CI)(M", recursive=True)
+        for access_path, permission, recursive in (
+            (python.parent, "OI)(CI)(RX", True),
+            (runner, "RX", False),
+            (plugin_dir, "OI)(CI)(RX", True),
+            (temp_path, "OI)(CI)(M", True),
+        ):
+            _grant_access(access_path, sid_text, permission, recursive=recursive)
+            granted_paths.append((access_path, recursive))
 
         security = SECURITY_CAPABILITIES(sid, None, 0, 0)
         child_policy = wintypes.DWORD(PROCESS_CREATION_CHILD_PROCESS_RESTRICTED)
@@ -603,10 +632,20 @@ def _run_plugin_native(
                 kernel32.CloseHandle(handle)
         if attr_initialized and attr_list:
             kernel32.DeleteProcThreadAttributeList(attr_list)
-        if sid:
+        if sid and sid_text:
+            cleanup_errors: list[str] = []
+            for access_path, recursive in reversed(granted_paths):
+                try:
+                    _revoke_access(access_path, sid_text, recursive=recursive)
+                except Exception as exc:
+                    cleanup_errors.append(str(exc))
+            if cleanup_errors:
+                raise AppContainerError(
+                    "Не удалось полностью отозвать временные ACL AppContainer: "
+                    + "; ".join(cleanup_errors)
+                )
             advapi32.FreeSid(sid)
         if temp_path:
-            import shutil
             shutil.rmtree(temp_path, ignore_errors=True)
 
 
