@@ -266,7 +266,8 @@ def _create_environment(
 
     for path in (current_dir, temp_dir, *extra_paths):
         if path.drive:
-            drive_entries.setdefault("=" + path.drive.upper(), str(path))
+            directory = path if path.is_dir() else path.parent
+            drive_entries.setdefault("=" + path.drive.upper(), str(directory))
     if current_dir.drive:
         drive_entries["=" + current_dir.drive.upper()] = str(current_dir)
 
