@@ -121,6 +121,69 @@ def google_credentials() -> Any:
         raise IntegrationError(f"Не удалось обновить Google авторизацию: {exc}") from exc
 
 
+def send_email(recipient: str, subject: str, body: str) -> str:
+    """Send one plain-text email after the UI has obtained explicit confirmation."""
+    recipient = recipient.strip()
+    subject = subject.strip()
+    body = body.strip()
+    if not recipient or "@" not in recipient or recipient.startswith("@") or recipient.endswith("@"):
+        raise IntegrationError("Укажите корректный адрес получателя.")
+    if not subject:
+        raise IntegrationError("Тема письма не может быть пустой.")
+    if not body:
+        raise IntegrationError("Текст письма не может быть пустым.")
+    try:
+        import base64
+        from email.mime.text import MIMEText
+        from googleapiclient.discovery import build
+
+        message = MIMEText(body, _charset="utf-8")
+        message["to"] = recipient
+        message["subject"] = subject
+        encoded = base64.urlsafe_b64encode(message.as_bytes()).decode("ascii")
+        service = build("gmail", "v1", credentials=google_credentials(), cache_discovery=False)
+        result = service.users().messages().send(
+            userId="me", body={"raw": encoded}
+        ).execute()
+        return str(result.get("id", ""))
+    except IntegrationError:
+        raise
+    except Exception as exc:
+        raise IntegrationError(f"Не удалось отправить письмо: {exc}") from exc
+
+
+def create_calendar_event(summary: str, start: str, end: str, description: str = "") -> str:
+    """Create a calendar event; start/end must be ISO-8601 timestamps with timezone."""
+    summary = summary.strip()
+    if not summary:
+        raise IntegrationError("Название события не может быть пустым.")
+    if not start or not end:
+        raise IntegrationError("Необходимо указать начало и окончание события.")
+    try:
+        from datetime import datetime
+        from googleapiclient.discovery import build
+
+        start_dt = datetime.fromisoformat(start)
+        end_dt = datetime.fromisoformat(end)
+        if start_dt.tzinfo is None or end_dt.tzinfo is None:
+            raise IntegrationError("Для события требуется часовой пояс.")
+        if end_dt <= start_dt:
+            raise IntegrationError("Окончание события должно быть позже начала.")
+        event = {
+            "summary": summary,
+            "description": description.strip(),
+            "start": {"dateTime": start_dt.isoformat()},
+            "end": {"dateTime": end_dt.isoformat()},
+        }
+        service = build("calendar", "v3", credentials=google_credentials(), cache_discovery=False)
+        result = service.events().insert(calendarId="primary", body=event).execute()
+        return str(result.get("id", ""))
+    except IntegrationError:
+        raise
+    except Exception as exc:
+        raise IntegrationError(f"Не удалось создать событие: {exc}") from exc
+
+
 def list_recent_emails(max_results: int = 5) -> list[dict[str, str]]:
     try:
         from googleapiclient.discovery import build
