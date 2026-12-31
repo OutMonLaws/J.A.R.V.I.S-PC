@@ -446,7 +446,7 @@ class PluginsDialog(QDialog):
                 self, "Плагин установлен",
                 f"{manifest['name']} v{manifest['version']} успешно установлен и загружен.",
             )
-        except (PluginError, OSError, RuntimeError) as exc:
+        except Exception as exc:
             QMessageBox.critical(self, "Ошибка установки", str(exc))
         self.refresh()
 
