@@ -73,11 +73,20 @@ class CommandRouter:
         return "Неизвестная команда. Скажите «помощь», чтобы увидеть список доступных команд."
 
     @staticmethod
+    def _system_executable(name: str) -> str:
+        """Resolve trusted Windows tools by absolute path, never via PATH/CWD."""
+        windows_root = Path(os.environ.get("SystemRoot", r"C:\\Windows"))
+        return str(windows_root / "System32" / name)
+
+    @staticmethod
     def _launch(executable: str, response: str) -> str:
         if platform.system() != "Windows":
             return "Эта команда доступна только в Windows 11."
+        trusted_path = CommandRouter._system_executable(executable)
+        if not Path(trusted_path).is_file():
+            return f"Системное приложение не найдено: {trusted_path}"
         try:
-            subprocess.Popen([executable], shell=False)
+            subprocess.Popen([trusted_path], shell=False, close_fds=True)
         except OSError as exc:
             return f"Не удалось запустить приложение: {exc}"
         return response
@@ -88,8 +97,11 @@ class CommandRouter:
             return "Эта команда доступна только в Windows 11."
         if not path.is_dir():
             return f"Папка не найдена: {path}"
+        explorer = CommandRouter._system_executable("explorer.exe")
+        if not Path(explorer).is_file():
+            return "Не найден системный Проводник Windows."
         try:
-            subprocess.Popen(["explorer.exe", str(path)], shell=False)
+            subprocess.Popen([explorer, str(path)], shell=False, close_fds=True)
         except OSError as exc:
             return f"Не удалось открыть папку: {exc}"
         return response
