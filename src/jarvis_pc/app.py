@@ -163,6 +163,30 @@ def integration_action_for(command: str) -> str | None:
     return None
 
 
+def parse_voice_draft_command(command: str, kind: str) -> tuple[str, str] | None:
+    """Parse an explicit voice field command for an open email/event draft."""
+    normalized = " ".join(command.lower().replace("ё", "е").split())
+    prefixes = {
+        "email": {
+            "recipient": ("получатель ", "кому "),
+            "subject": ("тема ", "тема письма "),
+            "body": ("текст ", "текст письма ", "сообщение "),
+        },
+        "event": {
+            "summary": ("название ", "событие "),
+            "start": ("начало ", "начать "),
+            "end": ("окончание ", "конец "),
+            "description": ("описание ", "подробности "),
+        },
+    }
+    for field, variants in prefixes.get(kind, {}).items():
+        for prefix in variants:
+            if normalized.startswith(prefix):
+                value = command.strip()[len(prefix):].strip()
+                return (field, value) if value else None
+    return None
+
+
 class EmailComposerDialog(QDialog):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -347,6 +371,8 @@ class JarvisWindow(QMainWindow):
         self.speech = SpeechOutput()
         self.listener: WakeWordWorker | None = None
         self.integration_worker: IntegrationWorker | None = None
+        self.active_voice_dialog: QDialog | None = None
+        self.active_voice_kind: str | None = None
         self.ping_worker = PingWorker(self)
 
         root = QWidget(self)
@@ -556,6 +582,36 @@ class JarvisWindow(QMainWindow):
         command = self.command_input.text().strip()
         if not command:
             return
+        if self.active_voice_dialog is not None and self.active_voice_kind is not None:
+            parsed = parse_voice_draft_command(command, self.active_voice_kind)
+            if parsed is not None:
+                field, value = parsed
+                dialog = self.active_voice_dialog
+                if self.active_voice_kind == "email":
+                    if field == "recipient":
+                        dialog.recipient.setText(value)
+                    elif field == "subject":
+                        dialog.subject.setText(value)
+                    elif field == "body":
+                        dialog.body.setPlainText(value)
+                else:
+                    if field == "summary":
+                        dialog.summary.setText(value)
+                    elif field == "description":
+                        dialog.description.setPlainText(value)
+                    elif field in {"start", "end"}:
+                        parsed_time = QDateTime.fromString(value, "dd.MM.yyyy HH:mm")
+                        if not parsed_time.isValid():
+                            self.speech.speak("Не распознал дату. Произнесите её в формате день точка месяц точка год, затем часы и минуты.")
+                            self.log(f"Не удалось распознать дату для поля {field}: {value}")
+                            return
+                        getattr(dialog, field).setDateTime(parsed_time)
+                self.log(f"Голосом заполнено поле: {field}.")
+                self.speech.speak("Поле заполнено, сэр.")
+                return
+            self.log(f"> {command}")
+            self.speech.speak("Сэр, команда не распознана как поле черновика. Скажите получатель, тема или текст.")
+            return
         self.log(f"> {command}")
         action = integration_action_for(command)
         if action in {"compose_mail", "compose_event"}:
@@ -596,7 +652,16 @@ class JarvisWindow(QMainWindow):
 
         if action == "compose_mail":
             dialog = EmailComposerDialog(self)
-            if dialog.exec() != QDialog.DialogCode.Accepted:
+            self.active_voice_dialog = dialog
+            self.active_voice_kind = "email"
+            self.log("Голосовой ввод письма активен. Скажите: получатель, тема, текст. Для каждого поля снова произнесите «Джарвис».")
+            self.speech.speak("Продиктуйте получателя, тему и текст. Перед отправкой я покажу черновик.")
+            try:
+                dialog_result = dialog.exec()
+            finally:
+                self.active_voice_dialog = None
+                self.active_voice_kind = None
+            if dialog_result != QDialog.DialogCode.Accepted:
                 self.log("Создание письма отменено.")
                 return
             payload = dialog.payload()
@@ -624,7 +689,16 @@ class JarvisWindow(QMainWindow):
             worker_action = "send_mail"
         else:
             dialog = CalendarEventDialog(self)
-            if dialog.exec() != QDialog.DialogCode.Accepted:
+            self.active_voice_dialog = dialog
+            self.active_voice_kind = "event"
+            self.log("Голосовой ввод события активен. Скажите название, начало, окончание и описание. Для каждого поля снова произнесите «Джарвис».")
+            self.speech.speak("Продиктуйте название, начало и окончание в формате день месяц год, часы и минуты, затем описание.")
+            try:
+                dialog_result = dialog.exec()
+            finally:
+                self.active_voice_dialog = None
+                self.active_voice_kind = None
+            if dialog_result != QDialog.DialogCode.Accepted:
                 self.log("Создание события отменено.")
                 return
             payload = dialog.payload()
