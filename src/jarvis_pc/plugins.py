@@ -185,7 +185,7 @@ class PluginManager:
             plugin_path = (self.plugin_dir / plugin_id / "plugin.py").resolve()
             runner_path = Path(__file__).with_name("plugin_runner.py").resolve()
             request = json.dumps({"command": command}, ensure_ascii=False) + "\n"
-            env = {"SystemRoot": os.environ.get("SystemRoot", r"C:\\Windows")}
+            env = {"SystemRoot": os.environ.get("SystemRoot", r"C:\Windows")}
             if os.environ.get("PATH"):
                 env["PATH"] = os.environ["PATH"]
             output_limit = 64 * 1024
