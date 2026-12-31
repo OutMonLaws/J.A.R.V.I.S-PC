@@ -120,21 +120,24 @@ class PluginManager:
             raise PluginError("В manifest.json отсутствуют обязательные поля.")
         if not isinstance(manifest["id"], str) or not PLUGIN_ID.fullmatch(manifest["id"]):
             raise PluginError("Некорректный id плагина.")
-        for field in ("name", "version", "description"):
-            if not isinstance(manifest[field], str) or not manifest[field].strip():
-                raise PluginError(f"Поле {field} должно быть непустой строкой.")
+        limits = {"name": 120, "version": 64, "description": 1000}
+        for field, maximum in limits.items():
+            value = manifest[field]
+            if not isinstance(value, str) or not value.strip() or len(value) > maximum:
+                raise PluginError(f"Поле {field} должно содержать от 1 до {maximum} символов.")
         if manifest["entrypoint"] != "plugin.py":
             raise PluginError("Поддерживается только точка входа plugin.py.")
         commands = manifest["commands"]
-        if not isinstance(commands, list) or not commands or any(
-            not isinstance(item, str) or not item.strip() for item in commands
+        if not isinstance(commands, list) or not commands or len(commands) > 100 or any(
+            not isinstance(item, str) or not item.strip() or len(item) > 256 for item in commands
         ):
             raise PluginError("commands должен быть непустым списком команд.")
         normalized = [_normalize_command(item) for item in commands]
         if len(normalized) != len(set(normalized)):
             raise PluginError("Список commands содержит повторяющиеся команды.")
-        if not isinstance(manifest["permissions"], list) or any(
-            not isinstance(item, str) for item in manifest["permissions"]
+        permissions = manifest["permissions"]
+        if not isinstance(permissions, list) or len(permissions) > 32 or any(
+            not isinstance(item, str) or len(item) > 64 for item in permissions
         ):
             raise PluginError("permissions должен быть списком строк.")
 
