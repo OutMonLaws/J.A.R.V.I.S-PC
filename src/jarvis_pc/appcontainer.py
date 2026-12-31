@@ -146,15 +146,6 @@ def _windows_apis():
         ctypes.c_void_p, ctypes.POINTER(PROCESS_INFORMATION)
     ]
     kernel32.CreateProcessW.restype = wintypes.BOOL
-    kernel32.OpenProcessToken.argtypes = [
-        wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)
-    ]
-    kernel32.OpenProcessToken.restype = wintypes.BOOL
-    kernel32.GetTokenInformation.argtypes = [
-        wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
-        ctypes.POINTER(wintypes.DWORD)
-    ]
-    kernel32.GetTokenInformation.restype = wintypes.BOOL
     kernel32.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
     kernel32.CreateJobObjectW.restype = wintypes.HANDLE
     kernel32.SetInformationJobObject.argtypes = [
@@ -173,8 +164,6 @@ def _windows_apis():
     kernel32.GetExitCodeProcess.restype = wintypes.BOOL
     kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
     kernel32.CloseHandle.restype = wintypes.BOOL
-    kernel32.FreeSid.argtypes = [ctypes.c_void_p]
-    kernel32.FreeSid.restype = ctypes.c_void_p
     kernel32.LocalFree.argtypes = [ctypes.c_void_p]
     kernel32.LocalFree.restype = ctypes.c_void_p
 
@@ -191,6 +180,17 @@ def _windows_apis():
         ctypes.c_void_p, ctypes.POINTER(wintypes.LPWSTR)
     ]
     advapi32.ConvertSidToStringSidW.restype = wintypes.BOOL
+    advapi32.OpenProcessToken.argtypes = [
+        wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)
+    ]
+    advapi32.OpenProcessToken.restype = wintypes.BOOL
+    advapi32.GetTokenInformation.argtypes = [
+        wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD)
+    ]
+    advapi32.GetTokenInformation.restype = wintypes.BOOL
+    advapi32.FreeSid.argtypes = [ctypes.c_void_p]
+    advapi32.FreeSid.restype = ctypes.c_void_p
     advapi32.EqualSid.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
     advapi32.EqualSid.restype = wintypes.BOOL
     return kernel32, userenv, advapi32
@@ -210,7 +210,7 @@ def _appcontainer_sid(plugin_id: str, userenv, kernel32, advapi32) -> tuple[int,
         raise AppContainerError(f"Не удалось создать профиль AppContainer (HRESULT 0x{hr & 0xFFFFFFFF:08X}).")
     sid_text = wintypes.LPWSTR()
     if not advapi32.ConvertSidToStringSidW(sid, ctypes.byref(sid_text)):
-        kernel32.FreeSid(sid)
+        advapi32.FreeSid(sid)
         raise _win_error("ConvertSidToStringSidW")
     try:
         return sid.value, sid_text.value
@@ -382,12 +382,12 @@ def run_plugin(
         handles_to_close.extend([process_info.hProcess, process_info.hThread])
 
         token = wintypes.HANDLE()
-        if not kernel32.OpenProcessToken(process_info.hProcess, TOKEN_QUERY, ctypes.byref(token)):
+        if not advapi32.OpenProcessToken(process_info.hProcess, TOKEN_QUERY, ctypes.byref(token)):
             raise _win_error("OpenProcessToken")
         handles_to_close.append(token)
         is_container = wintypes.DWORD()
         returned = wintypes.DWORD()
-        if not kernel32.GetTokenInformation(
+        if not advapi32.GetTokenInformation(
             token, TOKEN_IS_APP_CONTAINER, ctypes.byref(is_container),
             ctypes.sizeof(is_container), ctypes.byref(returned)
         ) or is_container.value != 1:
