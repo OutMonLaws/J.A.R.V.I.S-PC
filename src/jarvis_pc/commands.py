@@ -1,4 +1,4 @@
-"""Allow-listed local commands. No arbitrary shell execution is permitted."""
+""""Allow-listed local commands. No arbitrary shell execution is permitted."""
 
 from __future__ import annotations
 
@@ -59,7 +59,6 @@ class CommandRouter:
 
         if normalized in {"открой загрузки", "открой папку загрузки"}:
             return self._open_path(Path.home() / "Downloads", "Открываю папку «Загрузки».")
-
 
         browser_aliases = {
             "chrome": "chrome", "хроме": "chrome", "google chrome": "chrome",
@@ -133,11 +132,12 @@ class CommandRouter:
 
         if not isinstance(command, str) or len(command) > 2_000:
             return "Цепочка слишком длинная или имеет неверный формат."
-        parts = [part.strip(" .") for part in re.split(
-            r"\s*,\s*|\s+затем\s+|\s+потом\s+|\s+после\s+этого\s+",
-            command,
-            flags=re.IGNORECASE,
-        ) if part.strip(" .")]
+
+        # Split punctuation and spoken connectors independently. In particular,
+        # a comma must not consume the whitespace needed by the next connector.
+        separator = r"\s*(?:,|(?<!\w)(?:затем|потом|после\s+этого)(?!\w))\s*"
+        parts = [part.strip(" .") for part in re.split(separator, command, flags=re.IGNORECASE)]
+        parts = [part for part in parts if part]
         if len(parts) < 2:
             return None
         if len(parts) > 8:
@@ -152,12 +152,12 @@ class CommandRouter:
                     f"{result} Уже выполнено: {index - 1} шаг(а/ов)."
                 )
             results.append(f"{index}. {result}")
-        return "Цепочка выполнена по порядку:\n" + "\n".join(results)
+        return "Цепочка выполнена по порядку:\\n" + "\\n".join(results)
 
     @staticmethod
     def _system_executable(name: str) -> str:
         """Resolve trusted Windows tools by absolute path, never via PATH/CWD."""
-        windows_root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
+        windows_root = Path(os.environ.get("SystemRoot", r"C:\\Windows"))
         return str(windows_root / "System32" / name)
 
     @staticmethod
