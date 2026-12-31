@@ -2,11 +2,16 @@
 from __future__ import annotations
 
 import ctypes
+import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
 _PLUGIN_ID = re.compile(r"^[a-z][a-z0-9_-]{1,39}$")
+# HRESULT_FROM_WIN32(ERROR_NOT_FOUND) and HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS).
+_PROFILE_NOT_FOUND = 0x80070490
+_PROFILE_ALREADY_EXISTS = 0x800700B7
 
 
 class AppContainerProfileError(RuntimeError):
@@ -38,20 +43,16 @@ def delete_plugin_profile(plugin_id: str) -> None:
     )
 
 
-
 def cleanup_stale_plugin_acl(plugin_id: str, plugin_dir: Path) -> None:
     """Remove this plugin SID's leftover grants after an unclean app shutdown.
 
-    The launcher grants access only to these three locations. Revoke those
-    exact SID entries before loading the package on the next application start.
+    Derive the SID without creating a profile. If the profile does not exist,
+    it cannot have left AppContainer ACL entries behind.
     """
     if not isinstance(plugin_id, str) or not _PLUGIN_ID.fullmatch(plugin_id):
         raise AppContainerProfileError("Некорректный ID профиля AppContainer.")
     if sys.platform != "win32":
         return
-
-    import os
-    import subprocess
 
     userenv = ctypes.WinDLL("userenv", use_last_error=True)
     advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
@@ -62,26 +63,16 @@ def cleanup_stale_plugin_acl(plugin_id: str, plugin_dir: Path) -> None:
     kernel32.LocalFree.restype = ctypes.c_void_p
 
     profile_name = "JARVISPlugin_" + plugin_id
-    create_profile = userenv.CreateAppContainerProfile
-    create_profile.argtypes = [
-        ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_wchar_p,
-        ctypes.c_void_p, ctypes.c_ulong, ctypes.POINTER(ctypes.c_void_p),
-    ]
-    create_profile.restype = ctypes.c_long
+    derive_sid = userenv.DeriveAppContainerSidFromAppContainerName
+    derive_sid.argtypes = [ctypes.c_wchar_p, ctypes.POINTER(ctypes.c_void_p)]
+    derive_sid.restype = ctypes.c_long
     sid = ctypes.c_void_p()
-    hr = int(create_profile(
-        profile_name, "J.A.R.V.I.S plugin " + plugin_id,
-        "Restricted execution container for a J.A.R.V.I.S plugin",
-        None, 0, ctypes.byref(sid),
-    ))
-    if (hr & 0xFFFFFFFF) == _PROFILE_ALREADY_EXISTS:
-        derive_sid = userenv.DeriveAppContainerSidFromAppContainerName
-        derive_sid.argtypes = [ctypes.c_wchar_p, ctypes.POINTER(ctypes.c_void_p)]
-        derive_sid.restype = ctypes.c_long
-        hr = int(derive_sid(profile_name, ctypes.byref(sid)))
-    if hr < 0 or not sid:
+    hr = int(derive_sid(profile_name, ctypes.byref(sid))) & 0xFFFFFFFF
+    if hr == _PROFILE_NOT_FOUND:
+        return
+    if hr >= 0x80000000 or not sid:
         raise AppContainerProfileError(
-            f"Не удалось подготовить SID профиля для очистки ACL (HRESULT 0x{hr & 0xFFFFFFFF:08X})."
+            f"Не удалось получить SID профиля для очистки ACL (HRESULT 0x{hr:08X})."
         )
 
     sid_text = ctypes.c_wchar_p()
