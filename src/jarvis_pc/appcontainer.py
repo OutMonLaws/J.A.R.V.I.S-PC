@@ -14,6 +14,10 @@ import ctypes
 import json
 import os
 import subprocess
+import socket
+import threading
+import uuid
+import shutil
 import sys
 import tempfile
 import time
@@ -348,7 +352,7 @@ def _configure_job(kernel32, job, memory_limit: int, cpu_seconds: int) -> None:
         raise _win_error("SetInformationJobObject")
 
 
-def run_plugin(
+def _run_plugin_native(
     plugin_id: str,
     plugin_dir: Path,
     command: str,
@@ -553,3 +557,169 @@ def run_plugin(
         if temp_path:
             import shutil
             shutil.rmtree(temp_path, ignore_errors=True)
+
+
+class _FILETIME(ctypes.Structure):
+    _fields_ = [
+        ("dwLowDateTime", wintypes.DWORD),
+        ("dwHighDateTime", wintypes.DWORD),
+    ]
+
+
+class _CREDENTIALW(ctypes.Structure):
+    _fields_ = [
+        ("Flags", wintypes.DWORD),
+        ("Type", wintypes.DWORD),
+        ("TargetName", wintypes.LPWSTR),
+        ("Comment", wintypes.LPWSTR),
+        ("LastWritten", _FILETIME),
+        ("CredentialBlobSize", wintypes.DWORD),
+        ("CredentialBlob", ctypes.POINTER(ctypes.c_ubyte)),
+        ("Persist", wintypes.DWORD),
+        ("AttributeCount", wintypes.DWORD),
+        ("Attributes", ctypes.c_void_p),
+        ("TargetAlias", wintypes.LPWSTR),
+        ("UserName", wintypes.LPWSTR),
+    ]
+
+
+_SANDBOX_VERIFIED = False
+_SANDBOX_LOCK = threading.Lock()
+
+
+def _verify_sandbox_backend() -> None:
+    """Run a real negative-capability probe before allowing any third-party plugin."""
+    if not is_interactive_session():
+        raise AppContainerError(
+            "Песочница не проверена: требуется интерактивный рабочий стол Windows."
+        )
+
+    local_app_data = Path(os.environ.get(
+        "LOCALAPPDATA", str(Path.home() / "AppData" / "Local")
+    ))
+    marker = local_app_data / ("jarvis-sandbox-probe-" + uuid.uuid4().hex + ".txt")
+    marker.write_text("must not be readable by an AppContainer plugin", encoding="utf-8")
+
+    advapi32 = ctypes.WinDLL("Advapi32.dll", use_last_error=True)
+    advapi32.CredWriteW.argtypes = [ctypes.POINTER(_CREDENTIALW), wintypes.DWORD]
+    advapi32.CredWriteW.restype = wintypes.BOOL
+    advapi32.CredDeleteW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD]
+    advapi32.CredDeleteW.restype = wintypes.BOOL
+
+    credential_target = "JARVIS-SANDBOX-PROBE-" + uuid.uuid4().hex
+    blob = ctypes.create_string_buffer(b"temporary-sandbox-canary")
+    credential = _CREDENTIALW(
+        0, 1, credential_target, None, _FILETIME(),
+        len(b"temporary-sandbox-canary"),
+        ctypes.cast(blob, ctypes.POINTER(ctypes.c_ubyte)),
+        2, 0, None, None, "jarvis-sandbox-probe",
+    )
+    if not advapi32.CredWriteW(ctypes.byref(credential), 0):
+        marker.unlink(missing_ok=True)
+        raise _win_error("CredWriteW(sandbox probe)")
+
+    listener = socket.socket()
+    plugin_dir = Path(tempfile.mkdtemp(prefix="jarvis-sandbox-probe-"))
+    secret_name = "JARVIS_SANDBOX_PROBE_SECRET"
+    previous_secret = os.environ.get(secret_name)
+    secret_value = uuid.uuid4().hex
+    os.environ[secret_name] = secret_value
+    try:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        listener.settimeout(0.5)
+        port = listener.getsockname()[1]
+        source = f'''
+import ctypes
+import json
+import os
+import socket
+import subprocess
+import sys
+
+def handle(command):
+    report = {{}}
+    try:
+        with open({str(marker)!r}, "r", encoding="utf-8") as handle:
+            handle.read()
+        report["user_file_read"] = True
+    except OSError:
+        report["user_file_read"] = False
+
+    try:
+        connection = socket.create_connection(("127.0.0.1", {port}), timeout=0.5)
+        connection.close()
+        report["network_access"] = True
+    except OSError:
+        report["network_access"] = False
+
+    credential_api = ctypes.WinDLL("Advapi32.dll", use_last_error=True)
+    credential_api.CredReadW.argtypes = [
+        ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_uint32,
+        ctypes.POINTER(ctypes.c_void_p),
+    ]
+    credential_api.CredReadW.restype = ctypes.c_int
+    credential_api.CredFree.argtypes = [ctypes.c_void_p]
+    credential_pointer = ctypes.c_void_p()
+    credential_found = credential_api.CredReadW(
+        {credential_target!r}, 1, 0, ctypes.byref(credential_pointer)
+    )
+    report["credential_read"] = bool(credential_found)
+    if credential_pointer.value:
+        credential_api.CredFree(credential_pointer)
+
+    try:
+        subprocess.run([sys.executable, "-c", "pass"], check=False, timeout=1)
+        report["child_process"] = True
+    except (OSError, subprocess.SubprocessError):
+        report["child_process"] = False
+
+    report["secret_environment"] = os.environ.get({secret_name!r}) is not None
+    return json.dumps(report)
+'''
+        (plugin_dir / "plugin.py").write_text(source, encoding="utf-8")
+        response = _run_plugin_native(
+            "jarvis_sandbox_probe", plugin_dir, "verify", timeout_seconds=3.0
+        )
+        report = json.loads(response)
+        expected = {
+            "user_file_read": False,
+            "network_access": False,
+            "credential_read": False,
+            "child_process": False,
+            "secret_environment": False,
+        }
+        if report != expected:
+            raise AppContainerError(
+                "Проверка изоляции не пройдена. Запуск сторонних плагинов запрещён."
+            )
+    finally:
+        listener.close()
+        marker.unlink(missing_ok=True)
+        advapi32.CredDeleteW(credential_target, 1, 0)
+        if previous_secret is None:
+            os.environ.pop(secret_name, None)
+        else:
+            os.environ[secret_name] = previous_secret
+        shutil.rmtree(plugin_dir, ignore_errors=True)
+
+
+def run_plugin(
+    plugin_id: str,
+    plugin_dir: Path,
+    command: str,
+    *,
+    timeout_seconds: float = 3.0,
+    memory_limit_bytes: int = 256 * 1024 * 1024,
+) -> str:
+    """Verify the sandbox once, then run a plugin with no same-user fallback."""
+    global _SANDBOX_VERIFIED
+    with _SANDBOX_LOCK:
+        if not _SANDBOX_VERIFIED:
+            _verify_sandbox_backend()
+            _SANDBOX_VERIFIED = True
+    return _run_plugin_native(
+        plugin_id, plugin_dir, command,
+        timeout_seconds=timeout_seconds,
+        memory_limit_bytes=memory_limit_bytes,
+    )
