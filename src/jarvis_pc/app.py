@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 from jarvis_pc.commands import CommandRouter
+from jarvis_pc.plugins import PluginError, PluginManager
 from jarvis_pc.core_widget import CoreWidget
 from jarvis_pc import integrations
 from jarvis_pc.speech import SpeechOutput, listen_continuously
@@ -381,6 +382,86 @@ class IntegrationsDialog(QMessageBox):
     def disconnect_provider(self, provider: str) -> None:
         integrations.disconnect(provider)
         self.refresh_status()
+
+
+class PluginsDialog(QDialog):
+    """Install and remove local .jarvisplugin packages."""
+
+    def __init__(self, manager: PluginManager, parent=None) -> None:
+        super().__init__(parent)
+        self.manager = manager
+        self.setWindowTitle("Плагины J.A.R.V.I.S")
+        self.setMinimumWidth(520)
+        layout = QVBoxLayout(self)
+        self.plugin_list = QTextEdit()
+        self.plugin_list.setReadOnly(True)
+        self.plugin_list.setMinimumHeight(180)
+        layout.addWidget(QLabel("Установленные модули"))
+        layout.addWidget(self.plugin_list)
+        row = QHBoxLayout()
+        install = QPushButton("УСТАНОВИТЬ ФАЙЛ")
+        remove = QPushButton("УДАЛИТЬ ВЫБРАННЫЙ ID")
+        close = QPushButton("ЗАКРЫТЬ")
+        install.clicked.connect(self.choose_package)
+        remove.clicked.connect(self.remove_plugin)
+        close.clicked.connect(self.accept)
+        row.addWidget(install)
+        row.addWidget(remove)
+        row.addWidget(close)
+        layout.addLayout(row)
+        self.refresh()
+
+    def refresh(self) -> None:
+        plugins = self.manager.list_plugins()
+        if not plugins:
+            self.plugin_list.setPlainText("Плагины пока не установлены.")
+            return
+        self.plugin_list.setPlainText("\\n\\n".join(
+            f"{item['name']}  v{item['version']}\\nID: {item['id']}\\n"
+            f"{item['description']}\\nКоманды: {', '.join(item['commands'])}\\n"
+            f"Разрешения: {', '.join(item['permissions']) or 'не заявлены'}"
+            for item in plugins
+        ))
+
+    def choose_package(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Выберите плагин J.A.R.V.I.S", "", "J.A.R.V.I.S plugin (*.jarvisplugin)"
+        )
+        if path:
+            self.install_package(path)
+
+    def install_package(self, path: str) -> None:
+        answer = QMessageBox.warning(
+            self, "Проверка безопасности плагина",
+            "Плагин содержит исполняемый код Python и получает права текущего пользователя Windows. "
+            "Устанавливайте только файлы из источников, которым доверяете. Продолжить?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            manifest = self.manager.install(path)
+            QMessageBox.information(
+                self, "Плагин установлен",
+                f"{manifest['name']} v{manifest['version']} успешно установлен и загружен.",
+            )
+        except (PluginError, OSError, RuntimeError) as exc:
+            QMessageBox.critical(self, "Ошибка установки", str(exc))
+        self.refresh()
+
+    def remove_plugin(self) -> None:
+        plugin_id, accepted = QInputDialog.getText(
+            self, "Удаление плагина", "Введите точный ID плагина:"
+        )
+        if not accepted or not plugin_id.strip():
+            return
+        try:
+            self.manager.remove(plugin_id.strip())
+            QMessageBox.information(self, "Плагины", "Плагин удалён.")
+        except PluginError as exc:
+            QMessageBox.warning(self, "Плагины", str(exc))
+        self.refresh()
 
 
 class JarvisWindow(QMainWindow):
