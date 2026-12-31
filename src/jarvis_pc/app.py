@@ -210,6 +210,11 @@ class JarvisWindow(QMainWindow):
         self.speech.speak(response)
         self.command_input.clear()
 
+    def closeEvent(self, event) -> None:
+        if self.voice_worker is not None and self.voice_worker.isRunning():
+            self.voice_worker.wait(7000)
+        super().closeEvent(event)
+
     def log(self, message: str) -> None:
         timestamp = datetime.now().astimezone().strftime("%H:%M:%S")
         self.terminal.append(f"[{timestamp}] {message}")
