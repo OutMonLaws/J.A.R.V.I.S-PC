@@ -25,4 +25,4 @@ line-length = 100
 target-version = "py311"
 
 [tool.setuptools.package-data]
-jarvis_pc = ["assets/*.svg"]
+jarvis_pc = ["assets/*.svg", "assets/*.ico"]
