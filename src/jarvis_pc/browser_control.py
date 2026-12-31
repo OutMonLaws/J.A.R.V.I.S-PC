@@ -236,14 +236,33 @@ def _send_hotkey(*keys: int) -> None:
 
 
 def _send_text(value: str) -> None:
-    """Type Unicode text into the currently focused control without submitting it."""
+    """Type Unicode text into the focused control using paired SendInput events."""
     import ctypes
+    from ctypes import wintypes
+
+    class KeyboardInput(ctypes.Structure):
+        _fields_ = [
+            ("wVk", wintypes.WORD),
+            ("wScan", wintypes.WORD),
+            ("dwFlags", wintypes.DWORD),
+            ("time", wintypes.DWORD),
+            ("dwExtraInfo", ctypes.c_size_t),
+        ]
+
+    class InputUnion(ctypes.Union):
+        _fields_ = [("ki", KeyboardInput)]
+
+    class Input(ctypes.Structure):
+        _anonymous_ = ("union",)
+        _fields_ = [("type", wintypes.DWORD), ("union", InputUnion)]
 
     user32 = ctypes.windll.user32
     for char in value:
-        codepoint = ord(char)
-        user32.keybd_event(0, codepoint, 0x0004, 0)  # KEYEVENTF_UNICODE
-        user32.keybd_event(0, codepoint, 0x0004 | 0x0002, 0)
+        down = Input(type=1, ki=KeyboardInput(0, ord(char), 0x0004, 0, 0))
+        up = Input(type=1, ki=KeyboardInput(0, ord(char), 0x0004 | 0x0002, 0, 0))
+        events = (Input * 2)(down, up)
+        if user32.SendInput(2, events, ctypes.sizeof(Input)) != 2:
+            raise OSError("Windows не приняла все события ввода текста.")
 
 
 def control_browser(browser: str, action: str, text: str | None = None) -> str:
@@ -286,13 +305,16 @@ def control_browser(browser: str, action: str, text: str | None = None) -> str:
         return "Windows не разрешила переключиться на окно браузера. Активируйте его вручную."
     if user32.GetForegroundWindow() != hwnd:
         return "Не удалось активировать окно выбранного браузера."
-    if action == "find_text":
-        _send_hotkey(*shortcuts["find"])
-        _send_text(text)
-        return "Ищу указанный текст на текущей странице."
-    if action == "type_text":
-        _send_text(text)
-        return "Ввёл текст в активное поле. Ничего не отправлял."
+    try:
+        if action == "find_text":
+            _send_hotkey(*shortcuts["find"])
+            _send_text(text)
+            return "Ищу указанный текст на текущей странице."
+        if action == "type_text":
+            _send_text(text)
+            return "Ввёл текст в активное поле. Ничего не отправлял."
+    except OSError:
+        return "Windows не смогла безопасно передать текст браузеру."
     _send_hotkey(*shortcuts[action])
     labels = {
         "back": "Возвращаюсь на предыдущую страницу.",
