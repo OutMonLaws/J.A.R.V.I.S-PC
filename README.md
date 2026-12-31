@@ -35,6 +35,9 @@ returns to wake-word mode. The **ОСТАНОВИТЬ ПРОСЛУШИВАНИЕ
 microphone; it can be restarted from the same button.
 
 Audio recognition is local; no microphone audio is sent to a cloud service.
+If the microphone is temporarily disconnected or its audio stream fails, the
+listener reports the problem in the status log and retries opening the device
+after a short delay. Stopping listening or closing the app cancels reconnection.
 Continuous listening uses more power than push-to-talk and requires the app to
 remain running. Windows microphone privacy permissions must allow desktop apps
 to access the microphone.
