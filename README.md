@@ -58,8 +58,8 @@ After connecting accounts, voice commands are available:
 - **«Джарвис» → «Проверь почту»** — shows recent inbox messages.
 - **«Джарвис» → «Какие у меня сегодня события»** — shows upcoming Calendar events.
 - **«Джарвис» → «Мои репозитории»** — lists GitHub repositories.
-- **«Джарвис» → «Отправить письмо»** — opens a draft form. While it is open, say **«Джарвис» → «получатель ...»**, **«тема ...»**, and **«текст ...»** to fill the fields by voice; the form remains editable.
-- **«Джарвис» → «Создать событие»** — opens a draft form. While it is open, say **«Джарвис» → «название ...»**, **«начало ...»**, **«окончание ...»**, and **«описание ...»**. For date/time, speak day, month, year, hour, and minute, e.g. **«15 01 2027 10 30»**; the form remains editable.
+- **«Джарвис» → «Отправить письмо»** — opens a draft form. While it is open, say **«Джарвис» → «получатель ...»**, **«тема ...»**, and **«текст ...»** to fill the fields by voice; say **«Джарвис» → «отмени письмо»** to cancel the draft without sending; the form remains editable.
+- **«Джарвис» → «Создать событие»** — opens a draft form. While it is open, say **«Джарвис» → «название ...»**, **«начало ...»**, **«окончание ...»**, and **«описание ...»**. Say **«Джарвис» → «отмени событие»** to cancel without creating it. For date/time, speak day, month, year, hour, and minute, e.g. **«15 01 2027 10 30»**; the form remains editable.
 
 Before sending an email or creating a calendar event, J.A.R.V.I.S displays
 the complete details and requires a separate **Yes** confirmation. Choosing
