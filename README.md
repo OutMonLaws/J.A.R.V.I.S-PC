@@ -1,6 +1,6 @@
 # J.A.R.V.I.S-PC
 
-A modular desktop assistant for Windows 11.
+A modular offline-first desktop assistant for Windows 11.
 
 ## Current features
 
@@ -9,10 +9,10 @@ A modular desktop assistant for Windows 11.
 - Live CPU and RAM utilization monitoring.
 - Live network upload and download throughput monitoring.
 - Timestamped event log.
-- Optional offline speech input (Vosk) and speech output (pyttsx3).
-- Windows CI checks for Python syntax and automated tests.
+- Continuous offline wake-word detection and command recognition using Vosk.
+- Local text-to-speech using pyttsx3 and the installed Windows voice.
 
-## Voice setup (optional)
+## Voice setup
 
 Install voice dependencies:
 
@@ -24,10 +24,17 @@ Download and extract a Vosk Russian model, then place its folder at
 `models/vosk-model-small-ru-0.22`. Alternatively, set the `JARVIS_VOSK_MODEL`
 environment variable to the model folder.
 
-Voice input is push-to-talk: the microphone opens only after pressing
-**ГОЛОСОВАЯ КОМАНДА · 5 СЕК** and closes after the five-second capture.
-No speech is streamed to a cloud service. Vosk recognition runs locally;
-text-to-speech uses the locally installed voice through pyttsx3.
+When the application starts, it opens the microphone and continuously waits for
+the wake phrase **«Джарвис»**. While waiting, Vosk uses a restricted wake-word
+grammar rather than transcribing general speech. After the wake phrase is detected,
+it switches to full local Russian speech recognition for the next command, then
+returns to wake-word mode. The **ОСТАНОВИТЬ ПРОСЛУШИВАНИЕ** button closes the
+microphone; it can be restarted from the same button.
+
+Audio recognition is local; no microphone audio is sent to a cloud service.
+Continuous listening uses more power than push-to-talk and requires the app to
+remain running. Windows microphone privacy permissions must allow desktop apps
+to access the microphone.
 
 ## Design principles
 
@@ -44,13 +51,13 @@ Requirements: Windows 11 and Python 3.11 or newer.
 py -3.11 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
-pip install -e .
+pip install -e ".[voice]"
 python -m jarvis_pc
 ```
 
 ## Current limitations
 
-Wake-word activation ("Джарвис"), continuous hands-free listening, ping measurement,
-cloud AI, and the plugin manager are not implemented yet. Voice input currently uses
-a manual five-second capture, avoiding microphone use in standby. The installer will
-be created only after the application has been implemented and tested.
+Wake-word detection currently uses Vosk's constrained Russian grammar. Detection
+quality depends on the selected Vosk model, microphone, and room acoustics.
+Ping measurement, cloud AI, and the plugin manager are not implemented yet.
+The installer will be created only after the application has been implemented and tested.
