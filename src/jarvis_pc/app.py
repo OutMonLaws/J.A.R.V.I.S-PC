@@ -10,10 +10,11 @@ from pathlib import Path
 from datetime import datetime
 
 from PySide6.QtCore import QDateTime, QThread, Qt, Signal, QTimer
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QApplication, QDateTimeEdit, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
     QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QInputDialog,
-    QMessageBox, QPushButton, QTextEdit, QVBoxLayout, QWidget, QIcon,
+    QMessageBox, QPushButton, QTextEdit, QVBoxLayout, QWidget,
 )
 
 from jarvis_pc.commands import CommandRouter
