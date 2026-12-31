@@ -422,10 +422,16 @@ def run_plugin(
             ctypes.sizeof(is_container), ctypes.byref(returned)
         ) or is_container.value != 1:
             raise AppContainerError("Проверка токена AppContainer не пройдена; запуск отменён.")
-        container_info = ctypes.create_string_buffer(ctypes.sizeof(ctypes.c_void_p))
+        required_sid_size = wintypes.DWORD()
+        advapi32.GetTokenInformation(
+            token, TOKEN_APP_CONTAINER_SID, None, 0, ctypes.byref(required_sid_size)
+        )
+        if not required_sid_size.value:
+            raise _win_error("GetTokenInformation(TokenAppContainerSid size)")
+        container_info = ctypes.create_string_buffer(required_sid_size.value)
         if not advapi32.GetTokenInformation(
             token, TOKEN_APP_CONTAINER_SID, container_info,
-            ctypes.sizeof(container_info), ctypes.byref(returned)
+            required_sid_size.value, ctypes.byref(returned)
         ):
             raise _win_error("GetTokenInformation(TokenAppContainerSid)")
         actual_sid = ctypes.c_void_p.from_buffer(container_info).value
