@@ -65,10 +65,10 @@ class PingWorker(QThread):
         try:
             ping_exe = str(
                 Path(
-                    os.environ.get("SystemRoot", r"C:\\Windows")
+                    os.environ.get("SystemRoot", r"C:\Windows")
                 ) / "System32" / "PING.EXE"
             )
-            if not __import__("pathlib").Path(ping_exe).is_file():
+            if not Path(ping_exe).is_file():
                 return -1.0
             result = subprocess.run(
                 [ping_exe, "-n", "1", "-w", "1500", "1.1.1.1"],
