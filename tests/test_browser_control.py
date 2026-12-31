@@ -152,3 +152,35 @@ def test_control_browser_requires_existing_selected_browser_window(monkeypatch):
 def test_control_browser_rejects_unknown_action(monkeypatch):
     monkeypatch.setattr(browser_control.platform, "system", lambda: "Windows")
     assert "не поддерживается" in browser_control.control_browser("chrome", "execute")
+
+
+
+def test_control_browser_find_text_opens_find_and_types_without_enter(monkeypatch):
+    calls = []
+    monkeypatch.setattr(browser_control.platform, "system", lambda: "Windows")
+    monkeypatch.setattr(browser_control, "_find_browser_window", lambda key: 123)
+    monkeypatch.setattr(browser_control, "_send_hotkey", lambda *keys: calls.append(("hotkey", keys)))
+    monkeypatch.setattr(browser_control, "_send_text", lambda value: calls.append(("text", value)))
+
+    class User32:
+        @staticmethod
+        def SetForegroundWindow(hwnd):
+            return True
+
+        @staticmethod
+        def GetForegroundWindow():
+            return 123
+
+    class Windll:
+        user32 = User32()
+
+    monkeypatch.setattr("ctypes.windll", Windll(), raising=False)
+    result = browser_control.control_browser("chrome", "find_text", "тестовая фраза")
+    assert "Ищу" in result
+    assert calls == [("hotkey", (0x11, 0x46)), ("text", "тестовая фраза")]
+
+
+def test_control_browser_type_text_rejects_control_chars_and_long_text(monkeypatch):
+    monkeypatch.setattr(browser_control.platform, "system", lambda: "Windows")
+    assert "управляющие символы" in browser_control.control_browser("chrome", "type_text", "a\\nb")
+    assert "управляющие символы" in browser_control.control_browser("chrome", "type_text", "x" * 501)
