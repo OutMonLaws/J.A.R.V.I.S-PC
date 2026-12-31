@@ -1,4 +1,7 @@
+import pytest
+
 from jarvis_pc.app import integration_action_for
+from jarvis_pc.integrations import IntegrationError, create_calendar_event, send_email
 
 
 def test_voice_mail_phrases_map_to_gmail() -> None:
@@ -28,3 +31,25 @@ def test_voice_write_commands_open_composers() -> None:
 def test_voice_write_commands_accept_common_variants() -> None:
     assert integration_action_for("напиши письмо") == "compose_mail"
     assert integration_action_for("добавить событие") == "compose_event"
+
+
+def test_email_send_rejects_missing_recipient_before_network_access() -> None:
+    with pytest.raises(IntegrationError, match="адрес получателя"):
+        send_email("", "Тема", "Текст")
+
+
+def test_email_send_rejects_empty_subject_before_network_access() -> None:
+    with pytest.raises(IntegrationError, match="тему письма"):
+        send_email("person@example.com", "", "Текст")
+
+
+def test_calendar_create_rejects_empty_title_before_network_access() -> None:
+    with pytest.raises(IntegrationError, match="Название события"):
+        create_calendar_event("", "2027-01-01T10:00:00+02:00", "2027-01-01T11:00:00+02:00")
+
+
+def test_calendar_create_rejects_invalid_time_range_before_network_access() -> None:
+    with pytest.raises(IntegrationError, match="позже начала"):
+        create_calendar_event(
+            "Встреча", "2027-01-01T11:00:00+02:00", "2027-01-01T10:00:00+02:00"
+        )
