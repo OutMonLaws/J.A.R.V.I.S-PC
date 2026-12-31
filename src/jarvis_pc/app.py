@@ -9,12 +9,13 @@ from datetime import datetime
 
 from PySide6.QtCore import QThread, Qt, Signal, QTimer
 from PySide6.QtWidgets import (
-    QApplication, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow,
-    QPushButton, QTextEdit, QVBoxLayout, QWidget,
+    QApplication, QFileDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow,
+    QInputDialog, QMessageBox, QPushButton, QTextEdit, QVBoxLayout, QWidget,
 )
 
 from jarvis_pc.commands import CommandRouter
 from jarvis_pc.core_widget import CoreWidget
+from jarvis_pc import integrations
 from jarvis_pc.speech import SpeechOutput, listen_continuously
 from jarvis_pc.system_monitor import SystemMonitor
 
