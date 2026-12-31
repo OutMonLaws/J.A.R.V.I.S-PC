@@ -46,6 +46,7 @@ def test_sandbox_failure_never_falls_back_to_normal_process(tmp_path, monkeypatc
     )
     make_package(package, source=source)
     manager = PluginManager(tmp_path / "installed")
+    manager.install(package)
 
     def fail_closed(*args, **kwargs):
         raise AppContainerError("AppContainer недоступен")
