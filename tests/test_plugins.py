@@ -273,6 +273,7 @@ def test_plugin_timeout_terminates_descendant_process(tmp_path):
     )
     make_package(package, source=source)
     manager = PluginManager(tmp_path / "installed")
+    manager.install(package)
 
     response = manager.handle("скажи привет")
 
