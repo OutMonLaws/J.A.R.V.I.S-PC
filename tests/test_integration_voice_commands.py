@@ -142,3 +142,108 @@ from jarvis_pc.speech import audio_error_message
 )
 def test_microphone_errors_have_actionable_messages(error, expected) -> None:
     assert audio_error_message(error).startswith(expected)
+
+
+
+def test_listener_reopens_microphone_after_temporary_stream_error(
+    monkeypatch, tmp_path
+) -> None:
+    import sys
+    import threading
+    import types
+
+    from jarvis_pc import speech
+
+    model_dir = tmp_path / "vosk-model"
+    model_dir.mkdir()
+    monkeypatch.setenv("JARVIS_VOSK_MODEL", str(model_dir))
+    attempts = []
+    stop_event = threading.Event()
+
+    class FakeModel:
+        def __init__(self, path):
+            self.path = path
+
+    class FakeRecognizer:
+        def __init__(self, *args):
+            pass
+
+    class FakeStream:
+        def __enter__(self):
+            attempts.append("opened")
+            if len(attempts) == 1:
+                raise OSError("device temporarily unavailable")
+            return self
+
+        def __exit__(self, exc_type, exc, traceback):
+            return False
+
+        def read(self, block_size):
+            stop_event.set()
+            return (b"\\x00" * block_size * 2, False)
+
+    class FastStopEvent(threading.Event):
+        def wait(self, timeout=None):
+            return super().wait(0)
+
+    sounddevice = types.ModuleType("sounddevice")
+    sounddevice.RawInputStream = lambda **kwargs: FakeStream()
+    vosk = types.ModuleType("vosk")
+    vosk.Model = FakeModel
+    vosk.KaldiRecognizer = FakeRecognizer
+    monkeypatch.setitem(sys.modules, "sounddevice", sounddevice)
+    monkeypatch.setitem(sys.modules, "vosk", vosk)
+
+    stop_event = FastStopEvent()
+    listener = speech.listen_continuously(stop_event)
+    event, message = next(listener)
+    assert event == "audio_error"
+    assert message.startswith("Ошибка микрофона:")
+    with pytest.raises(StopIteration):
+        next(listener)
+    assert len(attempts) == 2
+
+
+def test_listener_does_not_retry_after_user_stops_it(monkeypatch, tmp_path) -> None:
+    import sys
+    import threading
+    import types
+
+    from jarvis_pc import speech
+
+    model_dir = tmp_path / "vosk-model"
+    model_dir.mkdir()
+    monkeypatch.setenv("JARVIS_VOSK_MODEL", str(model_dir))
+    attempts = []
+
+    class FakeModel:
+        def __init__(self, path):
+            self.path = path
+
+    class FakeStream:
+        def __enter__(self):
+            attempts.append("opened")
+            raise OSError("device unavailable")
+
+        def __exit__(self, exc_type, exc, traceback):
+            return False
+
+    class FastStopEvent(threading.Event):
+        def wait(self, timeout=None):
+            return super().wait(0)
+
+    sounddevice = types.ModuleType("sounddevice")
+    sounddevice.RawInputStream = lambda **kwargs: FakeStream()
+    vosk = types.ModuleType("vosk")
+    vosk.Model = FakeModel
+    vosk.KaldiRecognizer = lambda *args: object()
+    monkeypatch.setitem(sys.modules, "sounddevice", sounddevice)
+    monkeypatch.setitem(sys.modules, "vosk", vosk)
+
+    stop_event = FastStopEvent()
+    listener = speech.listen_continuously(stop_event)
+    assert next(listener)[0] == "audio_error"
+    stop_event.set()
+    with pytest.raises(StopIteration):
+        next(listener)
+    assert len(attempts) == 1
