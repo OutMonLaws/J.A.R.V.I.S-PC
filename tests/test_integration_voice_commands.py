@@ -302,7 +302,7 @@ def test_listener_ignores_audio_during_tts_playback(monkeypatch, tmp_path) -> No
 
         def read(self, block_size):
             self.reads += 1
-            if self.reads == 1:
+            if self.reads == 2:
                 speaking_event.clear()
             elif self.reads == 3:
                 stop_event.set()
