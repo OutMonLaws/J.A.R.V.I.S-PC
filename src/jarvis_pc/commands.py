@@ -14,6 +14,7 @@ class CommandRouter:
     """Routes a small set of explicit commands to safe local handlers."""
 
     def handle(self, command: str) -> str:
+        """Execute one allow-listed command."""
         normalized = " ".join(command.casefold().strip().split())
         if not normalized:
             return "Команда не распознана: поле пустое."
@@ -51,6 +52,20 @@ class CommandRouter:
 
         if normalized in {"открой загрузки", "открой папку загрузки"}:
             return self._open_path(Path.home() / "Downloads", "Открываю папку «Загрузки».")
+
+        if normalized in {"открой youtube", "открой ютуб", "запусти youtube", "запусти ютуб"}:
+            try:
+                webbrowser.open("https://www.youtube.com/")
+            except Exception as exc:
+                return f"Не удалось открыть YouTube: {exc}"
+            return "Открываю YouTube."
+
+        if normalized in {"найди случайное видео на youtube", "покажи случайное видео на youtube", "найди случайное видео на ютубе", "покажи случайное видео на ютубе"}:
+            try:
+                webbrowser.open("https://www.youtube.com/results?search_query=random+video")
+            except Exception as exc:
+                return f"Не удалось открыть поиск YouTube: {exc}"
+            return "Открыл результаты поиска случайного видео. Выберите ролик для воспроизведения."
 
         if normalized in {"открой браузер", "запусти браузер"}:
             if platform.system() != "Windows":
