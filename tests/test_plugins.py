@@ -69,10 +69,10 @@ def test_broken_plugin_does_not_break_other_plugins(tmp_path):
     manager = PluginManager(tmp_path / "installed")
     manager.install(good)
 
-    with pytest.raises(RuntimeError):
-        manager.install(bad)
+    manager.install(bad)
+    assert "load failure" in manager.handle("сломайся")
     assert manager.handle("скажи привет") == "Привет, сэр."
-    assert len(manager.list_plugins()) == 1
+    assert len(manager.list_plugins()) == 2
 
 
 def test_plugin_runtime_error_is_reported(tmp_path):
@@ -160,3 +160,18 @@ def test_reject_duplicate_zip_entries(tmp_path):
 
     with pytest.raises(PluginError, match="дубликатов"):
         manager.install(package)
+
+
+
+def test_plugin_timeout_is_contained(tmp_path):
+    package = tmp_path / "slow.jarvisplugin"
+    make_package(
+        package,
+        source="import time\ndef handle(command):\n    time.sleep(10)\n    return 'late'\n",
+    )
+    manager = PluginManager(tmp_path / "installed")
+    manager.install(package)
+
+    response = manager.handle("скажи привет")
+
+    assert "превысил лимит времени" in response
