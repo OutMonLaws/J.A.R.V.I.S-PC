@@ -168,6 +168,15 @@ def test_listener_reopens_microphone_after_temporary_stream_error(
         def __init__(self, *args):
             pass
 
+        def PartialResult(self):
+            return '{"partial": ""}'
+
+        def AcceptWaveform(self, data):
+            return False
+
+        def Result(self):
+            return '{"text": ""}'
+
     class FakeStream:
         def __enter__(self):
             attempts.append("opened")
