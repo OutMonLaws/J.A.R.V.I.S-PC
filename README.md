@@ -12,13 +12,15 @@ A modular offline-first desktop assistant for Windows 11.
 - Timestamped event log.
 - Continuous offline wake-word detection and command recognition using Vosk.
 - Local text-to-speech using pyttsx3 and the installed Windows voice.
+- Account connection settings for GitHub, Gmail, and Google Calendar.
+- GitHub token validation and Google OAuth sign-in; credentials are stored in the Windows credential vault.
 
 ## Voice setup
 
 Install voice dependencies:
 
 ```powershell
-pip install -e ".[voice]"
+pip install -e ".[voice,integrations]"
 ```
 
 Download and extract a Vosk Russian model, then place its folder at
@@ -36,6 +38,27 @@ Audio recognition is local; no microphone audio is sent to a cloud service.
 Continuous listening uses more power than push-to-talk and requires the app to
 remain running. Windows microphone privacy permissions must allow desktop apps
 to access the microphone.
+
+
+## Account integrations
+
+Open **ПОДКЛЮЧЕНИЯ: GITHUB / GMAIL / CALENDAR** in the main window.
+
+- **GitHub:** create a fine-grained Personal Access Token at
+  https://github.com/settings/personal-access-tokens, grant only the repository
+  permissions you need, and paste it into the connection prompt. J.A.R.V.I.S
+  validates the token before saving it.
+- **Gmail and Google Calendar:** in Google Cloud Console, enable Gmail API and
+  Google Calendar API, configure the OAuth consent screen, create an OAuth
+  Client ID of type **Desktop app**, and download its JSON file. Select that
+  file in J.A.R.V.I.S; a Google sign-in page will open. One Google authorization
+  connects both services.
+
+Tokens and OAuth refresh credentials are stored through Windows Credential
+Manager using the keyring library. The OAuth JSON file is read locally and is
+not copied into the repository. Never commit tokens, OAuth client files, or
+credentials to GitHub. Google OAuth may require adding the account as a test
+user while the consent screen is in testing mode.
 
 ## Design principles
 
@@ -60,5 +83,5 @@ python -m jarvis_pc
 
 Wake-word detection currently uses Vosk's constrained Russian grammar. Detection
 quality depends on the selected Vosk model, microphone, and room acoustics.
-Cloud AI and the plugin manager are not implemented yet. Ping is measured in the background against Cloudflare DNS (1.1.1.1); it displays OFFLINE when the host cannot be reached.
+Cloud AI and broader plugin actions are not implemented yet. Account sign-in and secure credential storage are in place; Gmail message and calendar event actions are the next integration layer. Ping is measured in the background against Cloudflare DNS (1.1.1.1); it displays OFFLINE when the host cannot be reached.
 The installer will be created only after the application has been implemented and tested.
