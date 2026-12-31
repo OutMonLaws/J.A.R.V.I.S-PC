@@ -36,3 +36,17 @@ def test_email_recipient_validation(recipient):
     else:
         with pytest.raises(integrations.IntegrationError):
             integrations._validate_email_recipient(recipient)
+
+
+def test_email_payload_sizes_are_limited_before_api_access():
+    with pytest.raises(integrations.IntegrationError, match="200 символов"):
+        integrations.send_email("person@example.com", "x" * 201, "body")
+    with pytest.raises(integrations.IntegrationError, match="100 000 символов"):
+        integrations.send_email("person@example.com", "subject", "x" * 100_001)
+
+
+def test_calendar_payload_sizes_are_limited_before_api_access():
+    with pytest.raises(integrations.IntegrationError, match="200 символов"):
+        integrations.create_calendar_event("x" * 201, "2027-01-01T10:00:00+02:00", "2027-01-01T11:00:00+02:00")
+    with pytest.raises(integrations.IntegrationError, match="5 000 символов"):
+        integrations.create_calendar_event("Meeting", "2027-01-01T10:00:00+02:00", "2027-01-01T11:00:00+02:00", "x" * 5001)
