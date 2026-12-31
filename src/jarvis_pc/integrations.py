@@ -24,6 +24,40 @@ class IntegrationError(RuntimeError):
     """Raised when an account cannot be connected or accessed."""
 
 
+def _provider_key(provider: str) -> str:
+    """Resolve only explicitly supported provider identifiers."""
+    keys = {"github": GITHUB_KEY, "google": GOOGLE_KEY}
+    try:
+        return keys[provider]
+    except (KeyError, TypeError) as exc:
+        raise IntegrationError("Неизвестный сервис подключения.") from exc
+
+
+def _bounded_result_count(value: int, *, default: int, maximum: int = 50) -> int:
+    """Keep API list requests within a small, predictable resource budget."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return default
+    return max(1, min(value, maximum))
+
+
+def _validate_email_recipient(recipient: str) -> str:
+    """Accept exactly one RFC-style addr-spec, not a display/list header."""
+    from email.headerregistry import Address
+
+    if not isinstance(recipient, str):
+        raise IntegrationError("Укажите один корректный адрес получателя.")
+    candidate = recipient.strip()
+    if not candidate or any(char in candidate for char in "\r\n,;<>"):
+        raise IntegrationError("Укажите один адрес получателя без дополнительных адресов.")
+    try:
+        parsed = Address(addr_spec=candidate)
+    except (TypeError, ValueError) as exc:
+        raise IntegrationError("Укажите корректный адрес получателя.") from exc
+    if parsed.addr_spec != candidate or "@" not in parsed.addr_spec:
+        raise IntegrationError("Укажите корректный адрес получателя.")
+    return parsed.addr_spec
+
+
 def _keyring():
     try:
         import keyring
@@ -47,7 +81,7 @@ def _read_secret(key: str) -> str | None:
 
 
 def disconnect(provider: str) -> None:
-    key = GITHUB_KEY if provider == "github" else GOOGLE_KEY
+    key = _provider_key(provider)
     try:
         _keyring().delete_password(SERVICE_NAME, key)
     except Exception:
@@ -55,7 +89,7 @@ def disconnect(provider: str) -> None:
 
 
 def is_connected(provider: str) -> bool:
-    key = GITHUB_KEY if provider == "github" else GOOGLE_KEY
+    key = _provider_key(provider)
     return bool(_read_secret(key))
 
 
@@ -93,11 +127,11 @@ def connect_google(client_file: str) -> str:
             host="127.0.0.1", port=0, open_browser=True, access_type="offline",
             prompt="consent",
         )
-        payload = credentials.to_json()
-        _save_secret(GOOGLE_KEY, payload)
         from googleapiclient.discovery import build
         gmail = build("gmail", "v1", credentials=credentials, cache_discovery=False)
         profile = gmail.users().getProfile(userId="me").execute()
+        # Persist only after the newly granted credentials pass a real API check.
+        _save_secret(GOOGLE_KEY, credentials.to_json())
         return str(profile.get("emailAddress", "Google аккаунт подключён"))
     except IntegrationError:
         raise
@@ -123,17 +157,9 @@ def google_credentials() -> Any:
 
 def send_email(recipient: str, subject: str, body: str) -> str:
     """Send one plain-text email after the UI has obtained explicit confirmation."""
-    from email.utils import parseaddr
-
-    recipient = recipient.strip()
+    recipient = _validate_email_recipient(recipient)
     subject = subject.strip()
     body = body.strip()
-    parsed_recipient = parseaddr(recipient)[1]
-    if (
-        not parsed_recipient or "@" not in parsed_recipient
-        or any(char in recipient for char in "\r\n")
-    ):
-        raise IntegrationError("Укажите корректный адрес получателя.")
     if not subject or any(char in subject for char in "\r\n"):
         raise IntegrationError("Укажите тему письма без переносов строк.")
     if not body:
@@ -192,6 +218,7 @@ def create_calendar_event(summary: str, start: str, end: str, description: str =
 
 
 def list_recent_emails(max_results: int = 5) -> list[dict[str, str]]:
+    max_results = _bounded_result_count(max_results, default=5)
     try:
         from googleapiclient.discovery import build
         service = build("gmail", "v1", credentials=google_credentials(), cache_discovery=False)
@@ -219,6 +246,7 @@ def list_recent_emails(max_results: int = 5) -> list[dict[str, str]]:
 
 
 def list_upcoming_events(max_results: int = 10) -> list[dict[str, str]]:
+    max_results = _bounded_result_count(max_results, default=10)
     try:
         from datetime import datetime, timezone
         from googleapiclient.discovery import build
@@ -244,6 +272,7 @@ def list_upcoming_events(max_results: int = 10) -> list[dict[str, str]]:
 
 
 def list_github_repositories(max_results: int = 10) -> list[dict[str, str]]:
+    max_results = _bounded_result_count(max_results, default=10)
     token = _read_secret(GITHUB_KEY)
     if not token:
         raise IntegrationError("Сначала подключите GitHub в настройках.")
