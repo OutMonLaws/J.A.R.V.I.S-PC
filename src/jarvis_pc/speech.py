@@ -18,6 +18,7 @@ SAMPLE_RATE = 16_000
 BLOCK_SIZE = 4_000
 WAKE_GRAMMAR = json.dumps(["джарвис", "[unk]"], ensure_ascii=False)
 RECONNECT_DELAY = 3.0
+COMMAND_TIMEOUT = 12.0
 
 
 def audio_error_message(exc: Exception) -> str:
@@ -86,6 +87,7 @@ def _listen_with_aec(model, stop_event: threading.Event) -> Iterator[tuple[str, 
             wake_recognizer = None
             command_recognizer = None
             awaiting_command = False
+            command_deadline = 0.0
             readiness_reported = False
             while not stop_event.is_set():
                 capture.raise_if_failed()
@@ -119,11 +121,25 @@ def _listen_with_aec(model, stop_event: threading.Event) -> Iterator[tuple[str, 
                         ).lower()
                     if "джарвис" in partial or "джарвис" in heard:
                         awaiting_command = True
+                        command_deadline = time.monotonic() + COMMAND_TIMEOUT
                         command_recognizer = KaldiRecognizer(model, 48_000)
                         yield ("wake", "Слушаю команду.")
                     continue
 
-                if command_recognizer is not None and command_recognizer.AcceptWaveform(audio):
+                if command_recognizer is not None:
+                    partial_command = json.loads(
+                        command_recognizer.PartialResult()
+                    ).get("partial", "").strip()
+                    if partial_command:
+                        command_deadline = time.monotonic() + COMMAND_TIMEOUT
+                    if time.monotonic() >= command_deadline:
+                        awaiting_command = False
+                        command_deadline = 0.0
+                        command_recognizer = None
+                        wake_recognizer = KaldiRecognizer(model, 48_000, WAKE_GRAMMAR)
+                        yield ("timeout", "Время ожидания команды истекло.")
+                        continue
+                    if command_recognizer.AcceptWaveform(audio):
                     command = str(
                         json.loads(command_recognizer.Result()).get("text", "")
                     ).strip()
@@ -132,6 +148,7 @@ def _listen_with_aec(model, stop_event: threading.Event) -> Iterator[tuple[str, 
                     else:
                         yield ("empty", "Команда не распознана.")
                     awaiting_command = False
+                    command_deadline = 0.0
                     command_recognizer = None
                     wake_recognizer = KaldiRecognizer(model, 48_000, WAKE_GRAMMAR)
         except Exception as exc:
@@ -182,6 +199,7 @@ def listen_continuously(
         wake_recognizer = KaldiRecognizer(model, SAMPLE_RATE, WAKE_GRAMMAR)
         command_recognizer = None
         awaiting_command = False
+        command_deadline = 0.0
         suppress_until = 0.0
         was_speaking = False
         try:
@@ -224,11 +242,25 @@ def listen_continuously(
                             ).lower()
                         if "джарвис" in partial or "джарвис" in heard:
                             awaiting_command = True
+                            command_deadline = time.monotonic() + COMMAND_TIMEOUT
                             command_recognizer = KaldiRecognizer(model, SAMPLE_RATE)
                             yield ("wake", "Слушаю команду.")
                         continue
 
-                    if command_recognizer is not None and command_recognizer.AcceptWaveform(data):
+                    if command_recognizer is not None:
+                        partial_command = json.loads(
+                            command_recognizer.PartialResult()
+                        ).get("partial", "").strip()
+                        if partial_command:
+                            command_deadline = time.monotonic() + COMMAND_TIMEOUT
+                        if time.monotonic() >= command_deadline:
+                            awaiting_command = False
+                            command_deadline = 0.0
+                            command_recognizer = None
+                            wake_recognizer = KaldiRecognizer(model, SAMPLE_RATE, WAKE_GRAMMAR)
+                            yield ("timeout", "Время ожидания команды истекло.")
+                            continue
+                        if command_recognizer.AcceptWaveform(data):
                         command = str(
                             json.loads(command_recognizer.Result()).get("text", "")
                         ).strip()
@@ -237,6 +269,7 @@ def listen_continuously(
                         else:
                             yield ("empty", "Команда не распознана.")
                         awaiting_command = False
+                        command_deadline = 0.0
                         command_recognizer = None
                         wake_recognizer = KaldiRecognizer(model, SAMPLE_RATE, WAKE_GRAMMAR)
         except Exception as exc:
