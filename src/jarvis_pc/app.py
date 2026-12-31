@@ -807,6 +807,12 @@ class JarvisWindow(QMainWindow):
             self.speech.speak("Сэр, команда не распознана как поле черновика. Скажите получатель, тему или текст.")
             return
         self.log(f"> {command}")
+        sequence_response = self.router.handle_sequence(command)
+        if sequence_response is not None:
+            self.log(sequence_response)
+            self.speech.speak(sequence_response)
+            self.command_input.clear()
+            return
         action = integration_action_for(command)
         if action in {"compose_mail", "compose_event"}:
             self.open_write_dialog(action)
