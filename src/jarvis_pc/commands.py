@@ -9,6 +9,8 @@ import webbrowser
 from datetime import datetime
 from pathlib import Path
 
+from jarvis_pc import browser_control
+
 
 class CommandRouter:
     """Routes a small set of explicit commands to safe local handlers."""
@@ -53,6 +55,33 @@ class CommandRouter:
         if normalized in {"открой загрузки", "открой папку загрузки"}:
             return self._open_path(Path.home() / "Downloads", "Открываю папку «Загрузки».")
 
+
+        browser_aliases = {
+            "chrome": "chrome", "google chrome": "chrome", "хром": "chrome",
+            "гугл хром": "chrome", "yandex": "yandex", "яндекс": "yandex",
+            "яндекс браузер": "yandex", "duckduckgo": "duckduckgo",
+            "duck duck go": "duckduckgo", "дакдакго": "duckduckgo",
+            "дак дак го": "duckduckgo",
+        }
+        for phrase, browser_key in browser_aliases.items():
+            if normalized in {f"открой {phrase}", f"запусти {phrase}", f"открой {phrase} браузер"}:
+                return browser_control.launch_browser(browser_key)
+            for site in ("youtube", "ютуб"):
+                if normalized in {
+                    f"открой {site} в {phrase}",
+                    f"открой {site} в {phrase} браузере",
+                    f"запусти {site} в {phrase}",
+                    f"запусти {site} в {phrase} браузере",
+                }:
+                    return browser_control.launch_browser(browser_key, "https://www.youtube.com/")
+
+        if normalized in {"какие браузеры установлены", "покажи браузеры", "список браузеров"}:
+            found = browser_control.installed_browsers()
+            if not found:
+                return "Не удалось обнаружить поддерживаемые браузеры: Chrome, Яндекс и DuckDuckGo."
+            labels = [browser_control.BROWSER_NAMES[key] for key in found]
+            return "Обнаружены браузеры: " + ", ".join(labels) + "."
+
         if normalized in {"открой youtube", "открой ютуб", "запусти youtube", "запусти ютуб"}:
             try:
                 webbrowser.open("https://www.youtube.com/")
@@ -94,7 +123,7 @@ class CommandRouter:
         if not isinstance(command, str) or len(command) > 2_000:
             return "Цепочка слишком длинная или имеет неверный формат."
         parts = [part.strip(" .") for part in re.split(
-            r"\s*(?:,\s*|\s+затем\s+|\s+потом\s+|\s+после этого\s+|\s+и\s+)\s*",
+            r"\s*(?:,\s*|\s+затем\s+|\s+потом\s+|\s+после этого\s+)\s*",
             command,
             flags=re.IGNORECASE,
         ) if part.strip(" .")]
