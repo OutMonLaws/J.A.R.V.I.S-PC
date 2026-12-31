@@ -265,11 +265,11 @@ def test_plugin_timeout_terminates_descendant_process(tmp_path):
         f"pathlib.Path({str(marker)!r}).write_text('survived', encoding='utf-8')"
     )
     source = (
-        "import subprocess, sys, time\\n"
-        "def handle(command):\\n"
-        f"    subprocess.Popen([sys.executable, '-c', {child_code!r}])\\n"
-        "    time.sleep(10)\\n"
-        "    return 'late'\\n"
+        "import subprocess, sys, time\n"
+        "def handle(command):\n"
+        f"    subprocess.Popen([sys.executable, '-c', {child_code!r}])\n"
+        "    time.sleep(10)\n"
+        "    return 'late'\n"
     )
     make_package(package, source=source)
     manager = PluginManager(tmp_path / "installed")
