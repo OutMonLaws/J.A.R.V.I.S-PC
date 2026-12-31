@@ -175,3 +175,17 @@ def test_plugin_timeout_is_contained(tmp_path):
     response = manager.handle("скажи привет")
 
     assert "превысил лимит времени" in response
+
+
+def test_plugin_output_is_bounded(tmp_path):
+    package = tmp_path / "noisy.jarvisplugin"
+    make_package(
+        package,
+        source="def handle(command):\n    print('x' * 200000)\n    return 'done'\n",
+    )
+    manager = PluginManager(tmp_path / "installed")
+    manager.install(package)
+
+    response = manager.handle("скажи привет")
+
+    assert "превысил лимит вывода" in response
