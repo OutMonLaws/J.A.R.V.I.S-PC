@@ -1,6 +1,8 @@
 import json
+import os
 import socket
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -9,7 +11,8 @@ from jarvis_pc.appcontainer import run_plugin
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows AppContainer integration test")
 def test_appcontainer_denies_user_file_network_and_child_process(tmp_path, monkeypatch):
-    secret = tmp_path / "outside-secret.txt"
+    local_app_data = Path(os.environ["LOCALAPPDATA"])
+    secret = local_app_data / "jarvis-appcontainer-secret-canary.txt"
     secret.write_text("must not be readable by the plugin", encoding="utf-8")
     monkeypatch.setenv("JARVIS_TEST_SECRET", "must-not-be-inherited")
 
@@ -59,6 +62,7 @@ def handle(command):
         report = json.loads(response)
     finally:
         listener.close()
+        secret.unlink(missing_ok=True)
 
     assert report == {
         "user_file_read": False,
