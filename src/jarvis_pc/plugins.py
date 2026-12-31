@@ -158,15 +158,22 @@ class PluginManager:
     def load_installed(self) -> None:
         self._loaded.clear()
         for folder in sorted(self.plugin_dir.iterdir()):
-            if not folder.is_dir():
+            # Never follow plugin-directory symlinks outside the managed directory.
+            if folder.is_symlink() or not folder.is_dir():
                 continue
             try:
-                manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+                manifest_path = folder / "manifest.json"
+                source_path = folder / "plugin.py"
+                if manifest_path.stat().st_size > MAX_PACKAGE_BYTES:
+                    raise PluginError("Манифест плагина превышает допустимый размер 2 МБ.")
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
                 self._validate_manifest(manifest)
                 if manifest["id"] != folder.name:
                     raise PluginError("ID плагина не совпадает с именем каталога.")
                 self._validate_command_collisions(manifest)
-                source = (folder / "plugin.py").read_bytes()
+                if source_path.stat().st_size > MAX_PACKAGE_BYTES:
+                    raise PluginError("Файл плагина превышает допустимый размер 2 МБ.")
+                source = source_path.read_bytes()
                 if len(source) > MAX_PACKAGE_BYTES:
                     raise PluginError("Файл плагина превышает допустимый размер 2 МБ.")
                 compile(source.decode("utf-8"), "plugin.py", "exec")
@@ -255,6 +262,8 @@ class PluginManager:
             except (json.JSONDecodeError, IndexError):
                 detail = stderr_text[-1000:].strip()
                 return f"Ошибка плагина «{manifest['name']}»: {detail or 'нет корректного ответа'}"
+            if not isinstance(payload, dict):
+                return f"Плагин «{manifest['name']}» вернул некорректный формат ответа."
             if process.returncode != 0 or "error" in payload:
                 return f"Ошибка плагина «{manifest['name']}»: {payload.get('error', 'сбой процесса')}"
             result = payload.get("result")
