@@ -136,3 +136,22 @@ def test_remove_plugin(tmp_path):
     manager.remove("hello_world")
     assert manager.list_plugins() == []
     assert manager.handle("скажи привет") is None
+
+
+
+def test_plugin_installation_is_rate_limited(tmp_path):
+    manager = PluginManager(tmp_path / "installed")
+    missing = tmp_path / "missing.jarvisplugin"
+    for _ in range(5):
+        with pytest.raises(PluginError, match="Не удалось прочитать пакет"):
+            manager.install(missing)
+    with pytest.raises(PluginError, match="Слишком много попыток"):
+        manager.install(missing)
+
+
+def test_plugin_archive_file_size_is_bounded(tmp_path):
+    package = tmp_path / "oversized.jarvisplugin"
+    package.write_bytes(b"x" * (4 * 1024 * 1024 + 1))
+    manager = PluginManager(tmp_path / "installed")
+    with pytest.raises(PluginError, match="превышает 4 МБ"):
+        manager.install(package)
