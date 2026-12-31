@@ -133,10 +133,17 @@ J.A.R.V.I.S or another installed plugin are rejected. This prevents a plugin
 from shadowing built-in commands such as «помощь», «время», or mail/calendar actions.
 
 **Security:** Python plugins are executable code and run with the same Windows
-user permissions as J.A.R.V.I.S. The manifest's `permissions` field is
-informational in this first version, not an operating-system sandbox. Only
-install plugins from sources you trust. Review the source before confirming.
-A plugin failure is reported without terminating the assistant.
+user permissions as J.A.R.V.I.S. They are not sandboxed and can potentially read
+user-accessible files, access the network, or use credentials available to the
+same Windows account, including connected-service secrets. The manifest's
+`permissions` field is informational, not an enforced permission boundary.
+Only install plugins from sources you trust and inspect their source before
+confirming. A plugin failure is reported without terminating the assistant.
+
+Account integration hardening rejects unknown provider identifiers, validates
+single-recipient email addresses, and caps remote list requests. Windows CI
+also runs `pip-audit --strict` to check installed dependencies against known
+published vulnerability advisories.
 ## Design principles
 
 - **Offline-first:** local commands, monitoring, and configured voice processing work without internet.
