@@ -443,11 +443,12 @@ class PluginsDialog(QDialog):
     def install_package(self, path: str) -> None:
         answer = QMessageBox.warning(
             self, "Проверка безопасности плагина",
-            "Плагин содержит исполняемый код Python, который будет запущен при установке и "
-            "последующих запусках J.A.R.V.I.S. Он не изолирован и может читать доступные файлы, "
-            "использовать сеть и получать доступ к сохранённым учётным данным (включая токены "
-            "GitHub и Google) с правами текущего пользователя Windows. Устанавливайте только "
-            "плагины из доверенных источников. Продолжить?",
+            "Плагин содержит исполняемый код Python. Его обработчик запускается в отдельном "
+            "процессе с ограничением времени, поэтому сбой не должен завершить главное окно. "
+            "ВАЖНО: это не песочница безопасности — процесс всё ещё имеет права текущего "
+            "пользователя Windows и потенциально может читать файлы, использовать сеть и "
+            "обращаться к сохранённым токенам GitHub/Google. Устанавливайте только проверенные "
+            "плагины. Продолжить?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
@@ -457,7 +458,7 @@ class PluginsDialog(QDialog):
             manifest = self.manager.install(path)
             QMessageBox.information(
                 self, "Плагин установлен",
-                f"{manifest['name']} v{manifest['version']} успешно установлен и загружен.",
+                f"{manifest['name']} v{manifest['version']} установлен. Код будет запускаться отдельно при вызове команды.",
             )
         except Exception as exc:
             QMessageBox.critical(self, "Ошибка установки", str(exc))
