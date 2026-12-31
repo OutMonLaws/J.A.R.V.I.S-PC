@@ -5,7 +5,7 @@ A modular offline-first desktop assistant for Windows 11.
 ## Current features
 
 - Animated desktop core with manual activation and standby modes.
-- Offline local command router with an explicit allow-list.
+- Offline local command router with an explicit allow-list: Notepad, Calculator, File Explorer, Downloads, default browser, Windows Settings, local date/time, and system information.
 - Live CPU and RAM utilization monitoring.
 - Live network upload and download throughput monitoring.
 - Timestamped event log.
