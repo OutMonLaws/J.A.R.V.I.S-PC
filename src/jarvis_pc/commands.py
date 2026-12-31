@@ -23,7 +23,8 @@ class CommandRouter:
 
     def handle(self, command: str) -> str:
         """Execute one allow-listed command."""
-        normalized = " ".join(command.casefold().strip().split())
+        raw_normalized = " ".join(command.strip().split())
+        normalized = raw_normalized.casefold()
         if not normalized:
             return "Команда не распознана: поле пустое."
 
@@ -99,7 +100,7 @@ class CommandRouter:
             return "Открываю YouTube."
 
 
-        page_find = re.fullmatch(r"найди на странице\s+(.+)", normalized)
+        page_find = re.fullmatch(r"найди на странице\s+(.+)", raw_normalized, re.IGNORECASE)
         if page_find:
             if not self.preferred_browser:
                 return "Сначала выберите браузер в настройках J.A.R.V.I.S."
@@ -107,7 +108,7 @@ class CommandRouter:
                 self.preferred_browser, "find_text", page_find.group(1)
             )
 
-        text_entry = re.fullmatch(r"введи текст\s+(.+)", normalized)
+        text_entry = re.fullmatch(r"введи текст\s+(.+)", raw_normalized, re.IGNORECASE)
         if text_entry:
             if not self.preferred_browser:
                 return "Сначала выберите браузер в настройках J.A.R.V.I.S."
