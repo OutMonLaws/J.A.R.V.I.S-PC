@@ -131,10 +131,10 @@ def send_email(recipient: str, subject: str, body: str) -> str:
     parsed_recipient = parseaddr(recipient)[1]
     if (
         not parsed_recipient or "@" not in parsed_recipient
-        or any(char in recipient for char in "\\r\\n")
+        or any(char in recipient for char in "\r\n")
     ):
         raise IntegrationError("Укажите корректный адрес получателя.")
-    if not subject or any(char in subject for char in "\\r\\n"):
+    if not subject or any(char in subject for char in "\r\n"):
         raise IntegrationError("Укажите тему письма без переносов строк.")
     if not body:
         raise IntegrationError("Текст письма не может быть пустым.")
