@@ -3,6 +3,7 @@ import zipfile
 
 import pytest
 
+from jarvis_pc.appcontainer import AppContainerError
 from jarvis_pc.plugins import PluginError, PluginManager
 
 
@@ -17,7 +18,24 @@ def make_package(path, *, manifest=None, source=None):
         archive.writestr("plugin.py", source or "def handle(command): return 'Привет.'")
 
 
-def test_install_and_route_fails_closed_without_verified_sandbox(tmp_path):
+def test_matching_command_uses_appcontainer_backend(tmp_path, monkeypatch):
+    package = tmp_path / "hello.jarvisplugin"
+    make_package(package)
+    manager = PluginManager(tmp_path / "installed")
+    manager.install(package)
+    calls = []
+
+    def fake_run(plugin_id, plugin_dir, command, *, timeout_seconds):
+        calls.append((plugin_id, plugin_dir, command, timeout_seconds))
+        return "Изолированный ответ"
+
+    monkeypatch.setattr("jarvis_pc.plugins.run_plugin", fake_run)
+    assert manager.handle(" СКАЖИ   ПРИВЕТ ") == "Изолированный ответ"
+    assert calls[0][0] == "hello_world"
+    assert calls[0][2] == " СКАЖИ   ПРИВЕТ "
+
+
+def test_sandbox_failure_never_falls_back_to_normal_process(tmp_path, monkeypatch):
     package = tmp_path / "hello.jarvisplugin"
     marker = tmp_path / "plugin-executed.txt"
     source = (
@@ -29,12 +47,13 @@ def test_install_and_route_fails_closed_without_verified_sandbox(tmp_path):
     make_package(package, source=source)
     manager = PluginManager(tmp_path / "installed")
 
-    installed = manager.install(package)
-    response = manager.handle(" СКАЖИ   ПРИВЕТ ")
+    def fail_closed(*args, **kwargs):
+        raise AppContainerError("AppContainer недоступен")
 
-    assert installed["id"] == "hello_world"
+    monkeypatch.setattr("jarvis_pc.plugins.run_plugin", fail_closed)
+    response = manager.handle("скажи привет")
+
     assert "AppContainer" in response
-    assert "заблокирован" in response
     assert not marker.exists()
 
 
@@ -88,6 +107,18 @@ def test_reject_duplicate_commands_in_manifest(tmp_path):
     })
     manager = PluginManager(tmp_path / "installed")
     with pytest.raises(PluginError, match="повторяющиеся"):
+        manager.install(package)
+
+
+def test_reject_requested_permissions_until_broker_exists(tmp_path):
+    package = tmp_path / "permissions.jarvisplugin"
+    make_package(package, manifest={
+        "id": "needs_net", "name": "Needs network", "version": "1",
+        "description": "Permission test", "entrypoint": "plugin.py",
+        "commands": ["проверь сервер"], "permissions": ["network"],
+    })
+    manager = PluginManager(tmp_path / "installed")
+    with pytest.raises(PluginError, match="не поддерживают разрешения"):
         manager.install(package)
 
 
