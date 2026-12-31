@@ -53,7 +53,7 @@ def _kill_process_tree(process: subprocess.Popen[bytes]) -> None:
         return
     try:
         if os.name == "nt":
-            system_root = Path(os.environ.get("SystemRoot", r"C:\\Windows"))
+            system_root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
             taskkill = system_root / "System32" / "taskkill.exe"
             if taskkill.is_file():
                 subprocess.run(
