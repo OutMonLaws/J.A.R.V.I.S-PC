@@ -100,6 +100,13 @@ files, and its private AppContainer temporary area receive explicit access.
 If any required control fails, the plugin is not launched; there is no
 same-user fallback.
 
+Before the first third-party plugin is run in each J.A.R.V.I.S process, a
+disposable canary plugin checks that it cannot read a file in the user's
+LocalAppData, access a Credential Manager canary, connect to loopback, inherit
+a test environment secret, or create a child process. The real plugin remains
+blocked unless every probe returns the expected denial. The canary credential
+and file are removed after the check.
+
 AppContainer execution requires an interactive Windows desktop. Background
 service sessions are rejected because Windows may fail to initialize USER32
 for AppContainer processes there. The Windows GitHub Actions runner uses a
