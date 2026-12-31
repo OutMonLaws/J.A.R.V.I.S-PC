@@ -175,7 +175,9 @@ Voice commands include:
 - «найди в интернете ...», «поищи в интернете ...», «загугли ...»
 - «назад», «вперёд», «обнови страницу»
 - «новая вкладка», «закрой вкладку», «следующая вкладка», «предыдущая вкладка»
-- «найди на странице», «прокрути вниз», «прокрути вверх»
+- «найди на странице ...» — ищет конкретную фразу в открытой странице через встроенный поиск браузера.
+- «введи текст ...» — вводит текст в уже сфокусированное поле браузера; команда не нажимает Enter и не отправляет форму.
+- «прокрути вниз», «прокрути вверх»
 - «в начало страницы», «в конец страницы»
 
 Navigation accepts only HTTP(S) addresses and rejects embedded credentials.
@@ -183,12 +185,13 @@ Search terms are URL-encoded and sent to a fixed HTTPS search endpoint.
 Window controls use standard keyboard shortcuts and only target a visible
 window whose process executable matches the selected supported browser. Windows
 must allow J.A.R.V.I.S to activate that window; if activation fails, no shortcut
-is sent. The browser must already have a visible window for these controls.
+is sent. The browser must already have a visible window for these controls. Text entry targets
+only the currently focused control, does not submit forms, and should not be used
+for passwords or other secrets. The user must focus the intended field first.
 
 Microsoft Store/MSIX installations of DuckDuckGo may not expose a conventional
-executable path and can therefore be reported as not found. Page-specific
-automation (clicking arbitrary website controls, signing in, form submission,
-downloads, and media playback/seek) is not implemented.
+executable path and can therefore be reported as not found. Arbitrary page-element clicking, automatic field discovery, signing in, form
+submission, downloads, and media playback/seek are not implemented.
 
 ## Design principles
 
