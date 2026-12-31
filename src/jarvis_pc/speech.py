@@ -50,6 +50,7 @@ def _float_samples_to_pcm16(samples: tuple[float, ...]) -> bytes:
 def _listen_with_aec(model, stop_event: threading.Event) -> Iterator[tuple[str, str]]:
     """Capture synchronized speaker reference + microphone and feed cleaned PCM to Vosk."""
     import queue
+    from vosk import KaldiRecognizer
     from echoff import AecCapture, AecConfig
 
     frames: queue.Queue = queue.Queue(maxsize=25)
@@ -69,6 +70,11 @@ def _listen_with_aec(model, stop_event: threading.Event) -> Iterator[tuple[str, 
                 pass
 
     while not stop_event.is_set():
+        while not frames.empty():
+            try:
+                frames.get_nowait()
+            except queue.Empty:
+                break
         capture = AecCapture(
             AecConfig(stream_delay_ms=50, noise_suppression=True),
             on_frame=enqueue_frame,
