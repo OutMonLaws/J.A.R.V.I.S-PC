@@ -134,7 +134,7 @@ class CommandRouter:
         if not isinstance(command, str) or len(command) > 2_000:
             return "Цепочка слишком длинная или имеет неверный формат."
         parts = [part.strip(" .") for part in re.split(
-            r"\s*(?:,\s*|\s+затем\s+|\s+потом\s+|\s+после этого\s+)\s*",
+            r"\s*,\s*|\s+затем\s+|\s+потом\s+|\s+после\s+этого\s+",
             command,
             flags=re.IGNORECASE,
         ) if part.strip(" .")]
