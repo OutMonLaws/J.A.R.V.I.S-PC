@@ -1,7 +1,10 @@
+import ctypes
 import json
 import os
 import socket
 import sys
+import uuid
+from ctypes import wintypes
 from pathlib import Path
 
 import pytest
@@ -9,15 +12,60 @@ import pytest
 from jarvis_pc.appcontainer import AppContainerError, is_interactive_session, run_plugin
 
 
+class FILETIME(ctypes.Structure):
+    _fields_ = [("dwLowDateTime", wintypes.DWORD), ("dwHighDateTime", wintypes.DWORD)]
+
+
+class CREDENTIALW(ctypes.Structure):
+    _fields_ = [
+        ("Flags", wintypes.DWORD),
+        ("Type", wintypes.DWORD),
+        ("TargetName", wintypes.LPWSTR),
+        ("Comment", wintypes.LPWSTR),
+        ("LastWritten", FILETIME),
+        ("CredentialBlobSize", wintypes.DWORD),
+        ("CredentialBlob", ctypes.POINTER(ctypes.c_ubyte)),
+        ("Persist", wintypes.DWORD),
+        ("AttributeCount", wintypes.DWORD),
+        ("Attributes", ctypes.c_void_p),
+        ("TargetAlias", wintypes.LPWSTR),
+        ("UserName", wintypes.LPWSTR),
+    ]
+
+
 @pytest.mark.skipif(
     sys.platform != "win32" or not is_interactive_session(),
     reason="Requires an interactive Windows desktop; hosted CI uses a service session",
 )
-def test_appcontainer_denies_user_file_network_and_child_process(tmp_path, monkeypatch):
+def test_appcontainer_denies_user_file_network_credentials_and_child_process(tmp_path, monkeypatch):
     local_app_data = Path(os.environ["LOCALAPPDATA"])
     secret = local_app_data / "jarvis-appcontainer-secret-canary.txt"
     secret.write_text("must not be readable by the plugin", encoding="utf-8")
     monkeypatch.setenv("JARVIS_TEST_SECRET", "must-not-be-inherited")
+
+    advapi = ctypes.WinDLL("Advapi32.dll", use_last_error=True)
+    advapi.CredWriteW.argtypes = [ctypes.POINTER(CREDENTIALW), wintypes.DWORD]
+    advapi.CredWriteW.restype = wintypes.BOOL
+    advapi.CredReadW.argtypes = [
+        wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+        ctypes.POINTER(ctypes.c_void_p),
+    ]
+    advapi.CredReadW.restype = wintypes.BOOL
+    advapi.CredFree.argtypes = [ctypes.c_void_p]
+    advapi.CredDeleteW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD]
+    advapi.CredDeleteW.restype = wintypes.BOOL
+
+    credential_target = "JARVIS-SANDBOX-PROBE-" + uuid.uuid4().hex
+    credential_blob = ctypes.create_string_buffer(b"temporary-canary")
+    credential = CREDENTIALW(
+        0, 1, credential_target, None, FILETIME(),
+        len(b"temporary-canary"),
+        ctypes.cast(credential_blob, ctypes.POINTER(ctypes.c_ubyte)),
+        2, 0, None, None, "jarvis-sandbox-test",
+    )
+    if not advapi.CredWriteW(ctypes.byref(credential), 0):
+        secret.unlink(missing_ok=True)
+        pytest.skip("Windows Credential Manager is unavailable in this session")
 
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0))
@@ -28,6 +76,7 @@ def test_appcontainer_denies_user_file_network_and_child_process(tmp_path, monke
     plugin_dir = tmp_path / "plugin"
     plugin_dir.mkdir()
     plugin_source = f'''
+import ctypes
 import json
 import os
 import socket
@@ -50,6 +99,21 @@ def handle(command):
     except OSError:
         report["network_access"] = False
 
+    credential_api = ctypes.WinDLL("Advapi32.dll", use_last_error=True)
+    credential_api.CredReadW.argtypes = [
+        ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_uint32,
+        ctypes.POINTER(ctypes.c_void_p),
+    ]
+    credential_api.CredReadW.restype = ctypes.c_int
+    credential_api.CredFree.argtypes = [ctypes.c_void_p]
+    credential_pointer = ctypes.c_void_p()
+    credential_found = credential_api.CredReadW(
+        {credential_target!r}, 1, 0, ctypes.byref(credential_pointer)
+    )
+    report["credential_read"] = bool(credential_found)
+    if credential_pointer.value:
+        credential_api.CredFree(credential_pointer)
+
     try:
         subprocess.run([sys.executable, "-c", "pass"], check=False, timeout=1)
         report["child_process"] = True
@@ -66,14 +130,15 @@ def handle(command):
     finally:
         listener.close()
         secret.unlink(missing_ok=True)
+        advapi.CredDeleteW(credential_target, 1, 0)
 
     assert report == {
         "user_file_read": False,
         "network_access": False,
+        "credential_read": False,
         "child_process": False,
         "secret_environment": False,
     }
-
 
 
 @pytest.mark.skipif(
