@@ -88,6 +88,27 @@ def test_command_sequence_accepts_after_that_connector(monkeypatch) -> None:
     assert calls == ["открой блокнот", "открой калькулятор"]
 
 
+def test_command_sequence_accepts_spoken_connectors_without_commas(monkeypatch) -> None:
+    router = CommandRouter()
+    calls = []
+    monkeypatch.setattr(router, "handle", lambda command: calls.append(command) or "Выполнено.")
+
+    result = router.handle_sequence("открой блокнот затем открой калькулятор потом открой проводник")
+
+    assert calls == ["открой блокнот", "открой калькулятор", "открой проводник"]
+    assert "Цепочка выполнена" in result
+
+
+def test_command_sequence_accepts_after_that_connector(monkeypatch) -> None:
+    router = CommandRouter()
+    calls = []
+    monkeypatch.setattr(router, "handle", lambda command: calls.append(command) or "Выполнено.")
+
+    router.handle_sequence("открой блокнот, после этого открой калькулятор")
+
+    assert calls == ["открой блокнот", "открой калькулятор"]
+
+
 def test_command_sequence_rejects_more_than_eight_steps() -> None:
     command = " затем ".join(["открой блокнот"] * 9)
     result = CommandRouter().handle_sequence(command)
