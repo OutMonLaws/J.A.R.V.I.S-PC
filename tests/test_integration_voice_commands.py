@@ -330,3 +330,74 @@ def test_aec_float_samples_convert_to_signed_pcm16() -> None:
     converted = array("h")
     converted.frombytes(_float_samples_to_pcm16((-1.0, -0.5, 0.0, 0.5, 1.0)))
     assert converted.tolist() == [-32767, -16384, 0, 16384, 32767]
+
+
+def test_listener_uses_clean_aec_audio_during_tts(monkeypatch, tmp_path) -> None:
+    import sys
+    import threading
+    import types
+    from types import SimpleNamespace
+
+    from jarvis_pc import speech
+
+    model_dir = tmp_path / "vosk-model"
+    model_dir.mkdir()
+    monkeypatch.setenv("JARVIS_VOSK_MODEL", str(model_dir))
+    stop_event = threading.Event()
+    speaking_event = threading.Event()
+    speaking_event.set()
+    recognizer_audio = []
+
+    class FakeModel:
+        def __init__(self, path):
+            self.path = path
+
+    class FakeRecognizer:
+        def __init__(self, *args):
+            pass
+
+        def PartialResult(self):
+            return '{"partial": "джарвис"}'
+
+        def AcceptWaveform(self, data):
+            recognizer_audio.append(data)
+            return False
+
+        def Result(self):
+            return '{"text": ""}'
+
+    class FakeCapture:
+        def __init__(self, config, on_frame, console_diagnostics=False):
+            self.on_frame = on_frame
+
+        def start(self):
+            self.on_frame(SimpleNamespace(
+                microphone_present=True,
+                microphone_clean=(0.25,) * 960,
+            ))
+
+        def raise_if_failed(self):
+            pass
+
+        def stop(self):
+            pass
+
+    sounddevice = types.ModuleType("sounddevice")
+    vosk = types.ModuleType("vosk")
+    vosk.Model = FakeModel
+    vosk.KaldiRecognizer = FakeRecognizer
+    echoff = types.ModuleType("echoff")
+    echoff.AecCapture = FakeCapture
+    echoff.AecConfig = lambda **kwargs: kwargs
+    monkeypatch.setitem(sys.modules, "sounddevice", sounddevice)
+    monkeypatch.setitem(sys.modules, "vosk", vosk)
+    monkeypatch.setitem(sys.modules, "echoff", echoff)
+
+    listener = speech.listen_continuously(stop_event, speaking_event)
+    assert next(listener)[0] == "aec_ready"
+    assert next(listener)[0] == "wake"
+    assert recognizer_audio
+    assert len(recognizer_audio[0]) == 960 * 2
+    stop_event.set()
+    with pytest.raises(StopIteration):
+        next(listener)
