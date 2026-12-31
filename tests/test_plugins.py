@@ -1,0 +1,99 @@
+import json
+import zipfile
+
+import pytest
+
+from jarvis_pc.plugins import PluginError, PluginManager
+
+
+def make_package(path, *, manifest=None, source=None):
+    data = manifest or {
+        "id": "hello_world",
+        "name": "Hello World",
+        "version": "1.0.0",
+        "description": "Test plugin",
+        "entrypoint": "plugin.py",
+        "commands": ["скажи привет"],
+        "permissions": [],
+    }
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("manifest.json", json.dumps(data))
+        archive.writestr("plugin.py", source or "def handle(command):\n    return 'Привет, сэр.'\n")
+
+
+def test_install_and_route_plugin_command(tmp_path):
+    package = tmp_path / "hello.jarvisplugin"
+    make_package(package)
+    manager = PluginManager(tmp_path / "installed")
+
+    installed = manager.install(package)
+
+    assert installed["id"] == "hello_world"
+    assert manager.handle(" СКАЖИ   ПРИВЕТ ") == "Привет, сэр."
+
+
+def test_reject_duplicate_plugin(tmp_path):
+    package = tmp_path / "hello.jarvisplugin"
+    make_package(package)
+    manager = PluginManager(tmp_path / "installed")
+    manager.install(package)
+
+    with pytest.raises(PluginError, match="уже установлен"):
+        manager.install(package)
+
+
+def test_reject_package_with_unexpected_files(tmp_path):
+    package = tmp_path / "unsafe.jarvisplugin"
+    make_package(package)
+    with zipfile.ZipFile(package, "a") as archive:
+        archive.writestr("../outside.py", "raise RuntimeError()")
+    manager = PluginManager(tmp_path / "installed")
+
+    with pytest.raises(PluginError, match="только manifest"):
+        manager.install(package)
+
+
+def test_broken_plugin_does_not_break_other_plugins(tmp_path):
+    good = tmp_path / "good.jarvisplugin"
+    bad = tmp_path / "bad.jarvisplugin"
+    make_package(good)
+    make_package(
+        bad,
+        manifest={
+            "id": "broken_plugin", "name": "Broken", "version": "1",
+            "description": "Broken", "entrypoint": "plugin.py",
+            "commands": ["сломайся"], "permissions": [],
+        },
+        source="raise RuntimeError('load failure')",
+    )
+    manager = PluginManager(tmp_path / "installed")
+    manager.install(good)
+
+    with pytest.raises(RuntimeError):
+        manager.install(bad)
+    assert manager.handle("скажи привет") == "Привет, сэр."
+    assert len(manager.list_plugins()) == 1
+
+
+def test_plugin_runtime_error_is_reported(tmp_path):
+    package = tmp_path / "broken.jarvisplugin"
+    make_package(
+        package,
+        source="def handle(command):\n    raise RuntimeError('test error')\n",
+    )
+    manager = PluginManager(tmp_path / "installed")
+    manager.install(package)
+
+    assert "test error" in manager.handle("скажи привет")
+
+
+def test_remove_plugin(tmp_path):
+    package = tmp_path / "hello.jarvisplugin"
+    make_package(package)
+    manager = PluginManager(tmp_path / "installed")
+    manager.install(package)
+
+    manager.remove("hello_world")
+
+    assert manager.list_plugins() == []
+    assert manager.handle("скажи привет") is None
