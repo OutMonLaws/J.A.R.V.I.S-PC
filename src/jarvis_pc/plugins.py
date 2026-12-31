@@ -1,7 +1,7 @@
 """Installable J.A.R.V.I.S plugin packages (.jarvisplugin).
 
-Plugin execution is disabled until a verified Windows AppContainer backend exists.
-Package validation and installation remain enabled.
+Plugin code is executed only through the Windows AppContainer backend.
+There is no fallback to an ordinary same-user process.
 """
 from __future__ import annotations
 
@@ -49,7 +49,7 @@ def _normalize_command(command: str) -> str:
 
 
 class PluginManager:
-    """Validate and install plugin packages; execution fails closed without AppContainer."""
+    """Validate packages and route handlers exclusively through Windows AppContainer."""
 
     def __init__(self, plugin_dir: Path | None = None) -> None:
         if plugin_dir is None:
