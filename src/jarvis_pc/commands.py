@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import platform
+import re
 import subprocess
 import webbrowser
 from datetime import datetime
@@ -96,6 +97,21 @@ class CommandRouter:
             except Exception as exc:
                 return f"Не удалось открыть YouTube: {exc}"
             return "Открываю YouTube."
+
+        direct_url = re.fullmatch(r"открой\\s+(https?://\\S+)", normalized)
+        if direct_url:
+            return browser_control.open_destination(self.preferred_browser, direct_url.group(1))
+
+        site_match = re.fullmatch(r"открой\\s+сайт\\s+(.+)", normalized)
+        if site_match:
+            return browser_control.open_destination(self.preferred_browser, site_match.group(1))
+
+        search_match = re.fullmatch(
+            r"(?:найди\\s+в\\s+интернете|поищи\\s+в\\s+интернете|загугли|найди)\\s+(.+)",
+            normalized,
+        )
+        if search_match:
+            return browser_control.search_web(self.preferred_browser, search_match.group(1))
 
         if normalized in {"найди случайное видео на youtube", "покажи случайное видео на youtube", "найди случайное видео на ютубе", "покажи случайное видео на ютубе"}:
             try:
