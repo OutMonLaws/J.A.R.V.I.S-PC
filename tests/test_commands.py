@@ -79,3 +79,38 @@ def test_youtube_open_command_is_supported(monkeypatch) -> None:
     result = CommandRouter().handle("открой ютуб")
     assert opened == ["https://www.youtube.com/"]
     assert "YouTube" in result
+
+
+def test_router_has_safe_default_browser_preference() -> None:
+    router = CommandRouter()
+    assert router.preferred_browser == ""
+
+
+def test_youtube_uses_configured_browser(monkeypatch) -> None:
+    router = CommandRouter()
+    router.preferred_browser = "chrome"
+    calls = []
+    monkeypatch.setattr(
+        "jarvis_pc.commands.browser_control.launch_browser",
+        lambda browser, url="about:blank": calls.append((browser, url)) or "Запускаю Google Chrome.",
+    )
+
+    result = router.handle("открой ютуб")
+
+    assert calls == [("chrome", "https://www.youtube.com/")]
+    assert "Google Chrome" in result
+
+
+def test_generic_browser_uses_configured_browser(monkeypatch) -> None:
+    router = CommandRouter()
+    router.preferred_browser = "yandex"
+    calls = []
+    monkeypatch.setattr(
+        "jarvis_pc.commands.browser_control.launch_browser",
+        lambda browser, url="about:blank": calls.append((browser, url)) or "Запускаю Яндекс Браузер.",
+    )
+
+    result = router.handle("открой браузер")
+
+    assert calls == [("yandex", "about:blank")]
+    assert "Яндекс" in result
