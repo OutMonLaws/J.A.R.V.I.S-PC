@@ -95,22 +95,22 @@ class IntegrationWorker(QThread):
         try:
             if self.action == "mail":
                 items = integrations.list_recent_emails()
-                details = "\\n\\n".join(
-                    f"{item['subject']}\\nОт: {item['from']}\\n{item['date']}"
+                details = "\n\n".join(
+                    f"{item['subject']}\nОт: {item['from']}\n{item['date']}"
                     for item in items
                 )
                 title = "Gmail"
                 message = details or "Входящих писем нет."
             elif self.action == "calendar":
                 items = integrations.list_upcoming_events()
-                details = "\\n".join(
+                details = "\n".join(
                     f"{item['start']} — {item['summary']}" for item in items
                 )
                 title = "Google Calendar"
                 message = details or "Предстоящих событий нет."
             else:
                 items = integrations.list_github_repositories()
-                details = "\\n".join(
+                details = "\n".join(
                     f"{item['name']} — {item['description']}" for item in items
                 )
                 title = "GitHub"
@@ -495,7 +495,7 @@ class JarvisWindow(QMainWindow):
 
     def on_integration_completed(self, title: str, message: str) -> None:
         self.status.setText("SYSTEM STANDBY  •  WAITING FOR JARVIS")
-        self.log(f"{title}:\\n{message}")
+        self.log(f"{title}:\n{message}")
         self.speech.speak(f"{title}. Данные получены. Подробности отображены в журнале.")
         QMessageBox.information(self, title, message)
 
