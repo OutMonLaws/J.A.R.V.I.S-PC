@@ -69,6 +69,10 @@ def is_interactive_session() -> bool:
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     user32.GetProcessWindowStation.argtypes = []
     user32.GetProcessWindowStation.restype = wintypes.HANDLE
+    user32.OpenInputDesktop.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    user32.OpenInputDesktop.restype = wintypes.HANDLE
+    user32.CloseDesktop.argtypes = [wintypes.HANDLE]
+    user32.CloseDesktop.restype = wintypes.BOOL
     user32.GetUserObjectInformationW.argtypes = [
         wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p,
         wintypes.DWORD, ctypes.POINTER(wintypes.DWORD),
@@ -107,9 +111,32 @@ def is_interactive_session() -> bool:
     if not user32.GetUserObjectInformationW(
         station, UOI_FLAGS, ctypes.byref(flags),
         ctypes.sizeof(flags), ctypes.byref(needed)
-    ):
+    ) or not (flags.dwFlags & WSF_VISIBLE):
         return False
-    return bool(flags.dwFlags & WSF_VISIBLE)
+
+    # A visible station flag alone is insufficient in hosted service sessions.
+    # Require an accessible input desktop as well.
+    input_desktop = user32.OpenInputDesktop(0, False, 0x0001 | 0x0040)
+    if not input_desktop:
+        return False
+    try:
+        desktop_name_size = wintypes.DWORD()
+        user32.GetUserObjectInformationW(
+            input_desktop, UOI_NAME, None, 0, ctypes.byref(desktop_name_size)
+        )
+        if not desktop_name_size.value:
+            return False
+        desktop_name = ctypes.create_unicode_buffer(
+            max(1, desktop_name_size.value // ctypes.sizeof(ctypes.c_wchar))
+        )
+        if not user32.GetUserObjectInformationW(
+            input_desktop, UOI_NAME, desktop_name,
+            desktop_name_size.value, ctypes.byref(desktop_name_size)
+        ):
+            return False
+        return desktop_name.value.casefold() == "default"
+    finally:
+        user32.CloseDesktop(input_desktop)
 
 
 class SECURITY_CAPABILITIES(ctypes.Structure):
