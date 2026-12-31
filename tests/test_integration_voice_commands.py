@@ -1,6 +1,9 @@
 import pytest
 
-from jarvis_pc.app import integration_action_for, parse_voice_datetime, parse_voice_draft_command
+from jarvis_pc.app import (
+    integration_action_for, is_voice_draft_cancel_command,
+    parse_voice_datetime, parse_voice_draft_command,
+)
 from jarvis_pc.integrations import IntegrationError, create_calendar_event, send_email
 
 
@@ -82,6 +85,23 @@ def test_calendar_create_rejects_invalid_time_range_before_network_access() -> N
 )
 def test_voice_draft_fields_are_parsed(command, kind, expected) -> None:
     assert parse_voice_draft_command(command, kind) == expected
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "отмена", "отмени", "отмени письмо", "отмени событие",
+        "отменить письмо", "отменить событие", "закрыть черновик",
+        "отмени черновик", "отменить черновик",
+    ],
+)
+def test_voice_draft_cancel_commands_are_recognized(command) -> None:
+    assert is_voice_draft_cancel_command(command)
+
+
+def test_voice_draft_cancel_parser_rejects_unrelated_commands() -> None:
+    assert not is_voice_draft_cancel_command("открой блокнот")
+    assert not is_voice_draft_cancel_command("тема отмена")
 
 
 def test_voice_draft_parser_rejects_unknown_or_empty_fields() -> None:
