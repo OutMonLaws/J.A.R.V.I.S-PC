@@ -189,3 +189,38 @@ def test_plugin_output_is_bounded(tmp_path):
     response = manager.handle("скажи привет")
 
     assert "превысил лимит вывода" in response
+
+
+def test_startup_skips_plugin_directory_symlink(tmp_path):
+    import os
+
+    plugin_root = tmp_path / "installed"
+    plugin_root.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    package = tmp_path / "hello.jarvisplugin"
+    make_package(package)
+    manager = PluginManager(plugin_root)
+    manager.install(package)
+    manager._loaded.clear()
+    link = plugin_root / "linked_plugin"
+    try:
+        os.symlink(outside, link, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("Directory symlinks are unavailable on this runner.")
+
+    manager.load_installed()
+
+    assert manager.list_plugins() == []
+
+
+def test_startup_rejects_oversized_manifest(tmp_path):
+    plugin_root = tmp_path / "installed"
+    plugin_dir = plugin_root / "large_manifest"
+    plugin_dir.mkdir(parents=True)
+    (plugin_dir / "manifest.json").write_text(" " * (2 * 1024 * 1024 + 1), encoding="utf-8")
+    (plugin_dir / "plugin.py").write_text("def handle(command): return 'ok'\n", encoding="utf-8")
+
+    manager = PluginManager(plugin_root)
+
+    assert manager.list_plugins() == []
