@@ -579,7 +579,11 @@ class JarvisWindow(QMainWindow):
             self.start_listener()
 
     def on_listener_event(self, event: str, value: str) -> None:
-        if event == "aec_ready":
+        if event == "aec_starting":
+            self.status.setText("VOICE CORE  •  AEC CALIBRATING")
+            self.log(value)
+        elif event == "aec_ready":
+            self.status.setText("VOICE CORE  •  AEC READY")
             self.log(value)
         elif event == "wake":
             self.status.setText("JARVIS ACTIVE  •  LISTENING FOR COMMAND")
