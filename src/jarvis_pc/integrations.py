@@ -47,7 +47,7 @@ def _validate_email_recipient(recipient: str) -> str:
     if not isinstance(recipient, str):
         raise IntegrationError("Укажите один корректный адрес получателя.")
     candidate = recipient.strip()
-    if not candidate or any(char in candidate for char in "\\r\\n,;< >".replace(" ", "")):
+    if not candidate or any(char in candidate for char in "\r\n,;<>"):
         raise IntegrationError("Укажите один адрес получателя без дополнительных адресов.")
     try:
         parsed = Address(addr_spec=candidate)
@@ -163,7 +163,7 @@ def send_email(recipient: str, subject: str, body: str) -> str:
         raise IntegrationError("Тема и текст письма должны быть строками.")
     subject = subject.strip()
     body = body.strip()
-    if not subject or any(char in subject for char in "\\r\\n"):
+    if not subject or any(char in subject for char in "\r\n"):
         raise IntegrationError("Укажите тему письма без переносов строк.")
     if len(subject) > 200:
         raise IntegrationError("Тема письма не должна превышать 200 символов.")
