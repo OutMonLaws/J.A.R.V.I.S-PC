@@ -52,3 +52,68 @@ def test_command_router_opens_youtube_in_selected_browser(monkeypatch):
     )
     assert calls == [("chrome", "https://www.youtube.com/")]
     assert "Запускаю" in result
+
+
+
+def test_open_destination_normalizes_domain_and_uses_selected_browser(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        browser_control, "launch_browser",
+        lambda browser, url="about:blank": calls.append((browser, url)) or "Открываю.",
+    )
+    assert browser_control.open_destination("chrome", "example.com") == "Открываю."
+    assert calls == [("chrome", "https://example.com")]
+
+
+def test_open_destination_rejects_credentials_and_non_http_schemes(monkeypatch):
+    monkeypatch.setattr(browser_control, "launch_browser", lambda *args: "SHOULD NOT RUN")
+    assert "HTTP- и HTTPS" in browser_control.open_destination("chrome", "file:///C:/secret.txt")
+    assert "без данных авторизации" in browser_control.open_destination(
+        "chrome", "https://user:pass@example.com"
+    )
+
+
+def test_search_web_encodes_query_and_uses_selected_browser(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        browser_control, "launch_browser",
+        lambda browser, url="about:blank": calls.append((browser, url)) or "Ищу.",
+    )
+    assert browser_control.search_web("yandex", "python безопасность")
+    assert calls == [(
+        "yandex",
+        "https://www.google.com/search?q=python+%D0%B1%D0%B5%D0%B7%D0%BE%D0%BF%D0%B0%D1%81%D0%BD%D0%BE%D1%81%D1%82%D1%8C",
+    )]
+
+
+def test_router_routes_site_and_search_commands(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        "jarvis_pc.browser_control.open_destination",
+        lambda browser, destination: calls.append(("open", browser, destination)) or "Открываю.",
+    )
+    monkeypatch.setattr(
+        "jarvis_pc.browser_control.search_web",
+        lambda browser, query: calls.append(("search", browser, query)) or "Ищу.",
+    )
+    router = __import__("jarvis_pc.commands", fromlist=["CommandRouter"]).CommandRouter()
+    router.preferred_browser = "chrome"
+    assert router.handle("открой сайт example.com") == "Открываю."
+    assert router.handle("найди в интернете погоду") == "Ищу."
+    assert calls == [
+        ("open", "chrome", "example.com"),
+        ("search", "chrome", "погоду"),
+    ]
+
+
+def test_random_youtube_command_keeps_its_specific_handler(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        "jarvis_pc.browser_control.search_web",
+        lambda browser, query: calls.append((browser, query)) or "generic search",
+    )
+    result = __import__("jarvis_pc.commands", fromlist=["CommandRouter"]).CommandRouter().handle(
+        "найди случайное видео на youtube"
+    )
+    assert "YouTube" in result
+    assert calls == []
