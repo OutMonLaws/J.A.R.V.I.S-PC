@@ -186,9 +186,18 @@ def send_email(recipient: str, subject: str, body: str) -> str:
 
 def create_calendar_event(summary: str, start: str, end: str, description: str = "") -> str:
     """Create a calendar event; start/end must be ISO-8601 timestamps with timezone."""
+    if not isinstance(summary, str) or not isinstance(start, str) or not isinstance(end, str):
+        raise IntegrationError("Название и время события должны быть строками.")
+    if not isinstance(description, str):
+        raise IntegrationError("Описание события должно быть строкой.")
     summary = summary.strip()
+    description = description.strip()
     if not summary:
         raise IntegrationError("Название события не может быть пустым.")
+    if len(summary) > 200:
+        raise IntegrationError("Название события не должно превышать 200 символов.")
+    if len(description) > 5000:
+        raise IntegrationError("Описание события не должно превышать 5 000 символов.")
     if not start or not end:
         raise IntegrationError("Необходимо указать начало и окончание события.")
     try:
