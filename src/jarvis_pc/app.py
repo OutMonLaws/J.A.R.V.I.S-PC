@@ -590,6 +590,9 @@ class JarvisWindow(QMainWindow):
         elif event == "empty":
             self.log(value)
             self.status.setText("SYSTEM STANDBY  •  WAITING FOR JARVIS")
+        elif event == "audio_error":
+            self.status.setText("MICROPHONE RECOVERY  •  RETRYING")
+            self.log(f"Микрофон: {value} Повторное подключение через несколько секунд.")
 
     def on_listener_failed(self, error: str) -> None:
         self.status.setText("VOICE LISTENER UNAVAILABLE")
