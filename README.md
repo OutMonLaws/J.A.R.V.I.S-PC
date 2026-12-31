@@ -13,7 +13,7 @@ A modular offline-first desktop assistant for Windows 11.
 - Continuous offline wake-word detection and command recognition using Vosk.
 - Local text-to-speech using pyttsx3 and the installed Windows voice.
 - Account connection settings for GitHub, Gmail, and Google Calendar.
-- GitHub token validation and Google OAuth sign-in; credentials are stored in the Windows credential vault.
+- GitHub token validation and repository listing; Google OAuth sign-in with recent Gmail message and upcoming Calendar event views. Credentials are stored in the Windows credential vault.
 
 ## Voice setup
 
@@ -75,7 +75,7 @@ Requirements: Windows 11 and Python 3.11 or newer.
 py -3.11 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
-pip install -e ".[voice]"
+pip install -e ".[voice,integrations]"
 python -m jarvis_pc
 ```
 
@@ -83,5 +83,5 @@ python -m jarvis_pc
 
 Wake-word detection currently uses Vosk's constrained Russian grammar. Detection
 quality depends on the selected Vosk model, microphone, and room acoustics.
-Cloud AI and broader plugin actions are not implemented yet. Account sign-in and secure credential storage are in place; Gmail message and calendar event actions are the next integration layer. Ping is measured in the background against Cloudflare DNS (1.1.1.1); it displays OFFLINE when the host cannot be reached.
+Cloud AI and broader plugin actions are not implemented yet. Gmail and Calendar currently provide read-only views of recent messages and upcoming events; sending mail and creating calendar events are not yet exposed in the interface. Ping is measured in the background against Cloudflare DNS (1.1.1.1); it displays OFFLINE when the host cannot be reached.
 The installer will be created only after the application has been implemented and tested.
