@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -187,25 +188,71 @@ class PluginManager:
             env = {"SystemRoot": os.environ.get("SystemRoot", r"C:\\Windows")}
             if os.environ.get("PATH"):
                 env["PATH"] = os.environ["PATH"]
+            output_limit = 64 * 1024
+            error_limit = 8 * 1024
+            stdout_data = bytearray()
+            stderr_data = bytearray()
+            output_overflow = threading.Event()
+            process: subprocess.Popen[bytes] | None = None
+
+            def drain(stream, buffer: bytearray, limit: int) -> None:
+                try:
+                    while True:
+                        chunk = stream.read(8192)
+                        if not chunk:
+                            break
+                        if len(buffer) + len(chunk) <= limit:
+                            buffer.extend(chunk)
+                        else:
+                            output_overflow.set()
+                            if process is not None:
+                                try:
+                                    process.kill()
+                                except OSError:
+                                    pass
+                finally:
+                    stream.close()
+
             try:
-                completed = subprocess.run(
+                process = subprocess.Popen(
                     [sys.executable, "-I", str(runner_path), str(plugin_path)],
-                    input=request, capture_output=True, text=True, encoding="utf-8",
-                    errors="replace", timeout=PLUGIN_TIMEOUT_SECONDS, check=False,
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                     cwd=str(plugin_path.parent), env=env, shell=False, close_fds=True,
                 )
-            except subprocess.TimeoutExpired:
-                return f"Плагин «{manifest['name']}» превысил лимит времени выполнения."
+                assert process.stdin is not None
+                assert process.stdout is not None
+                assert process.stderr is not None
+                readers = [
+                    threading.Thread(target=drain, args=(process.stdout, stdout_data, output_limit), daemon=True),
+                    threading.Thread(target=drain, args=(process.stderr, stderr_data, error_limit), daemon=True),
+                ]
+                for reader in readers:
+                    reader.start()
+                process.stdin.write(request.encode("utf-8"))
+                process.stdin.close()
+                try:
+                    process.wait(timeout=PLUGIN_TIMEOUT_SECONDS)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+                    return f"Плагин «{manifest['name']}» превысил лимит времени выполнения."
+                for reader in readers:
+                    reader.join(timeout=1)
             except OSError as exc:
+                if process is not None and process.poll() is None:
+                    process.kill()
+                    process.wait()
                 return f"Не удалось запустить плагин «{manifest['name']}»: {exc}"
-            if len(completed.stdout) > 1024 * 1024 or len(completed.stderr) > 1024 * 1024:
-                return f"Плагин «{manifest['name']}» вернул слишком большой ответ."
+            if output_overflow.is_set():
+                return f"Плагин «{manifest['name']}» превысил лимит вывода."
+            stdout_text = stdout_data.decode("utf-8", errors="replace")
+            stderr_text = stderr_data.decode("utf-8", errors="replace")
             try:
-                payload = json.loads(completed.stdout.strip().splitlines()[-1])
+                payload = json.loads(stdout_text.strip().splitlines()[-1])
             except (json.JSONDecodeError, IndexError):
-                detail = completed.stderr[-1000:].strip()
+                detail = stderr_text[-1000:].strip()
                 return f"Ошибка плагина «{manifest['name']}»: {detail or 'нет корректного ответа'}"
-            if completed.returncode != 0 or "error" in payload:
+            if process.returncode != 0 or "error" in payload:
                 return f"Ошибка плагина «{manifest['name']}»: {payload.get('error', 'сбой процесса')}"
             result = payload.get("result")
             if not isinstance(result, str):
