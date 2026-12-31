@@ -135,17 +135,18 @@ class CommandRouter:
                 self.preferred_browser, browser_actions[normalized]
             )
 
-        direct_url = re.fullmatch(r"открой\s+(https?://\S+)", normalized)
+        direct_url = re.fullmatch(r"открой\s+(https?://\S+)", raw_normalized, re.IGNORECASE)
         if direct_url:
             return browser_control.open_destination(self.preferred_browser, direct_url.group(1))
 
-        site_match = re.fullmatch(r"открой\s+сайт\s+(.+)", normalized)
+        site_match = re.fullmatch(r"открой\s+сайт\s+(.+)", raw_normalized, re.IGNORECASE)
         if site_match:
             return browser_control.open_destination(self.preferred_browser, site_match.group(1))
 
         search_match = re.fullmatch(
             r"(?:найди\s+в\s+интернете|поищи\s+в\s+интернете|загугли)\s+(.+)",
-            normalized,
+            raw_normalized,
+            re.IGNORECASE,
         )
         if search_match:
             return browser_control.search_web(self.preferred_browser, search_match.group(1))
