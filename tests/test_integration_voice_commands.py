@@ -409,3 +409,18 @@ def test_listener_uses_clean_aec_audio_during_tts(monkeypatch, tmp_path) -> None
     stop_event.set()
     with pytest.raises(StopIteration):
         next(listener)
+
+
+@pytest.mark.parametrize(
+    ("deadline", "now", "expired"),
+    [
+        (0.0, 100.0, False),
+        (10.0, 9.99, False),
+        (10.0, 10.0, True),
+        (10.0, 11.0, True),
+    ],
+)
+def test_voice_command_deadline_expiration(deadline, now, expired) -> None:
+    from jarvis_pc.speech import command_deadline_expired
+
+    assert command_deadline_expired(deadline, now) is expired
