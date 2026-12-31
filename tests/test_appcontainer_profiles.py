@@ -20,7 +20,9 @@ class FakeLibrary:
 
 
 def test_delete_profile_treats_missing_profile_as_success(monkeypatch):
-    userenv = FakeLibrary(DeleteAppContainerProfile=lambda name: appcontainer_profiles._PROFILE_NOT_FOUND)
+    userenv = FakeLibrary(
+        DeleteAppContainerProfile=lambda name: appcontainer_profiles._PROFILE_NOT_FOUND
+    )
     monkeypatch.setattr(appcontainer_profiles.sys, "platform", "win32")
     monkeypatch.setattr(ctypes, "WinDLL", lambda *args, **kwargs: userenv, raising=False)
 
@@ -35,8 +37,8 @@ def test_stale_acl_cleanup_does_not_create_missing_profile(monkeypatch, tmp_path
         return appcontainer_profiles._PROFILE_NOT_FOUND
 
     userenv = FakeLibrary(DeriveAppContainerSidFromAppContainerName=derive_sid)
-    advapi32 = FakeLibrary()
-    kernel32 = FakeLibrary()
+    advapi32 = FakeLibrary(FreeSid=lambda sid: None)
+    kernel32 = FakeLibrary(LocalFree=lambda pointer: None)
 
     def load_library(name, **kwargs):
         return {
