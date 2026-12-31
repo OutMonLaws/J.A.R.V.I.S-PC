@@ -8,6 +8,7 @@ A modular offline-first desktop assistant for Windows 11.
 - Offline local command router with an explicit allow-list: Notepad, Calculator, File Explorer, Downloads, default browser, Windows Settings, local date/time, and system information.
 - Live CPU and RAM utilization monitoring.
 - Live network upload and download throughput monitoring.
+- Background network latency (ping) monitoring with an offline indicator.
 - Timestamped event log.
 - Continuous offline wake-word detection and command recognition using Vosk.
 - Local text-to-speech using pyttsx3 and the installed Windows voice.
@@ -59,5 +60,5 @@ python -m jarvis_pc
 
 Wake-word detection currently uses Vosk's constrained Russian grammar. Detection
 quality depends on the selected Vosk model, microphone, and room acoustics.
-Ping measurement, cloud AI, and the plugin manager are not implemented yet.
+Cloud AI and the plugin manager are not implemented yet. Ping is measured in the background against Cloudflare DNS (1.1.1.1); it displays OFFLINE when the host cannot be reached.
 The installer will be created only after the application has been implemented and tested.
