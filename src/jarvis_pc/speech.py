@@ -21,6 +21,11 @@ RECONNECT_DELAY = 3.0
 COMMAND_TIMEOUT = 12.0
 
 
+def command_deadline_expired(deadline: float, now: float | None = None) -> bool:
+    """Return whether the wake-word command window has expired."""
+    return deadline > 0.0 and (time.monotonic() if now is None else now) >= deadline
+
+
 def audio_error_message(exc: Exception) -> str:
     """Return a useful, non-technical microphone diagnostic."""
     detail = str(exc).strip()
@@ -132,7 +137,7 @@ def _listen_with_aec(model, stop_event: threading.Event) -> Iterator[tuple[str, 
                     ).get("partial", "").strip()
                     if partial_command:
                         command_deadline = time.monotonic() + COMMAND_TIMEOUT
-                    if time.monotonic() >= command_deadline:
+                    if command_deadline_expired(command_deadline):
                         awaiting_command = False
                         command_deadline = 0.0
                         command_recognizer = None
