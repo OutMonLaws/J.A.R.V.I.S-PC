@@ -98,8 +98,21 @@ def cleanup_stale_plugin_acl(plugin_id: str, plugin_dir: Path) -> None:
 
         runtime_dir = Path(sys.executable).resolve(strict=True).parent
         runner = Path(__file__).with_name("plugin_runner.py").resolve(strict=True)
-        targets = ((runtime_dir, True), (runner, False), (Path(plugin_dir).resolve(strict=True), True))
+        local_app_data = Path(os.environ.get(
+            "LOCALAPPDATA", str(Path.home() / "AppData" / "Local")
+        ))
+        container_temp = (
+            local_app_data / "Packages" / ("JARVISPlugin_" + plugin_id) / "AC" / "Temp"
+        )
+        targets = (
+            (runtime_dir, True),
+            (runner, False),
+            (Path(plugin_dir).resolve(strict=True), True),
+            (container_temp, True),
+        )
         for target, recursive in targets:
+            if not target.exists():
+                continue
             args = [str(icacls), str(target), "/remove:g", "*" + sid_text.value]
             if recursive:
                 args.extend(["/T", "/C"])
