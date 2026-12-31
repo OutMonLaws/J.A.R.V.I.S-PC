@@ -48,6 +48,7 @@ WAIT_TIMEOUT = 258
 INFINITE = 0xFFFFFFFF
 ERROR_ALREADY_EXISTS_HR = 0x800700B7
 UOI_FLAGS = 1
+UOI_NAME = 2
 WSF_VISIBLE = 0x0001
 
 
@@ -64,10 +65,11 @@ class USEROBJECTFLAGS(ctypes.Structure):
 
 
 def is_interactive_session() -> bool:
-    """Return true only when the current process has a visible window station."""
+    """Require a visible WinSta0 in a logged-on user session, not session 0."""
     if sys.platform != "win32":
         return False
     user32 = ctypes.WinDLL("user32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     user32.GetProcessWindowStation.argtypes = []
     user32.GetProcessWindowStation.restype = wintypes.HANDLE
     user32.GetUserObjectInformationW.argtypes = [
@@ -75,11 +77,36 @@ def is_interactive_session() -> bool:
         wintypes.DWORD, ctypes.POINTER(wintypes.DWORD),
     ]
     user32.GetUserObjectInformationW.restype = wintypes.BOOL
+    kernel32.GetCurrentProcessId.restype = wintypes.DWORD
+    kernel32.ProcessIdToSessionId.argtypes = [
+        wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)
+    ]
+    kernel32.ProcessIdToSessionId.restype = wintypes.BOOL
+
+    session_id = wintypes.DWORD()
+    if not kernel32.ProcessIdToSessionId(
+        kernel32.GetCurrentProcessId(), ctypes.byref(session_id)
+    ) or session_id.value == 0:
+        return False
+
     station = user32.GetProcessWindowStation()
     if not station:
         return False
-    flags = USEROBJECTFLAGS()
     needed = wintypes.DWORD()
+    user32.GetUserObjectInformationW(station, UOI_NAME, None, 0, ctypes.byref(needed))
+    if not needed.value:
+        return False
+    name_buffer = ctypes.create_unicode_buffer(
+        max(1, needed.value // ctypes.sizeof(ctypes.c_wchar))
+    )
+    if not user32.GetUserObjectInformationW(
+        station, UOI_NAME, name_buffer, needed.value, ctypes.byref(needed)
+    ):
+        return False
+    if name_buffer.value.casefold() != "winsta0":
+        return False
+
+    flags = USEROBJECTFLAGS()
     if not user32.GetUserObjectInformationW(
         station, UOI_FLAGS, ctypes.byref(flags),
         ctypes.sizeof(flags), ctypes.byref(needed)
