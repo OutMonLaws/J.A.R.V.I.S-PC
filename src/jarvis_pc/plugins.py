@@ -10,6 +10,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -43,6 +44,45 @@ RESERVED_COMMANDS = {
 
 class PluginError(ValueError):
     """Raised when a plugin package is invalid or cannot be executed."""
+
+
+
+def _kill_process_tree(process: subprocess.Popen[bytes]) -> None:
+    """Terminate a plugin runner and its descendants where the OS supports it."""
+    if process.poll() is not None:
+        return
+    try:
+        if os.name == "nt":
+            system_root = Path(os.environ.get("SystemRoot", r"C:\\Windows"))
+            taskkill = system_root / "System32" / "taskkill.exe"
+            if taskkill.is_file():
+                subprocess.run(
+                    [str(taskkill), "/PID", str(process.pid), "/T", "/F"],
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=2,
+                    check=False,
+                    shell=False,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+            else:
+                process.kill()
+        else:
+            os.killpg(process.pid, signal.SIGKILL)
+    except (OSError, subprocess.SubprocessError):
+        try:
+            process.kill()
+        except OSError:
+            pass
+    try:
+        process.wait(timeout=2)
+    except subprocess.TimeoutExpired:
+        try:
+            process.kill()
+        except OSError:
+            pass
+        process.wait()
 
 
 def _normalize_command(command: str) -> str:
@@ -221,7 +261,7 @@ class PluginManager:
                             output_overflow.set()
                             if process is not None:
                                 try:
-                                    process.kill()
+                                    _kill_process_tree(process)
                                 except OSError:
                                     pass
                 finally:
@@ -232,6 +272,8 @@ class PluginManager:
                     [sys.executable, "-I", str(runner_path), str(plugin_path)],
                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                     cwd=str(plugin_path.parent), env=env, shell=False, close_fds=True,
+                    start_new_session=(os.name != "nt"),
+                    creationflags=(getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) if os.name == "nt" else 0),
                 )
                 assert process.stdin is not None
                 assert process.stdout is not None
@@ -247,15 +289,13 @@ class PluginManager:
                 try:
                     process.wait(timeout=PLUGIN_TIMEOUT_SECONDS)
                 except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait()
+                    _kill_process_tree(process)
                     return f"Плагин «{manifest['name']}» превысил лимит времени выполнения."
                 for reader in readers:
                     reader.join(timeout=1)
             except OSError as exc:
                 if process is not None and process.poll() is None:
-                    process.kill()
-                    process.wait()
+                    _kill_process_tree(process)
                 return f"Не удалось запустить плагин «{manifest['name']}»: {exc}"
             if output_overflow.is_set():
                 return f"Плагин «{manifest['name']}» превысил лимит вывода."
