@@ -155,3 +155,33 @@ def test_plugin_archive_file_size_is_bounded(tmp_path):
     manager = PluginManager(tmp_path / "installed")
     with pytest.raises(PluginError, match="превышает 4 МБ"):
         manager.install(package)
+
+
+
+def test_remove_plugin_preserves_files_when_profile_cleanup_fails(tmp_path, monkeypatch):
+    package = tmp_path / "hello.jarvisplugin"
+    make_package(package)
+    manager = PluginManager(tmp_path / "installed")
+    manager.install(package)
+    plugin_dir = tmp_path / "installed" / "hello_world"
+
+    def fail_cleanup(plugin_id):
+        from jarvis_pc.appcontainer_profiles import AppContainerProfileError
+        raise AppContainerProfileError("profile is still in use")
+
+    monkeypatch.setattr("jarvis_pc.plugins.delete_plugin_profile", fail_cleanup)
+    with pytest.raises(PluginError, match="profile is still in use"):
+        manager.remove("hello_world")
+
+    assert plugin_dir.is_dir()
+    assert manager.list_plugins()[0]["id"] == "hello_world"
+
+
+def test_profile_cleanup_rejects_invalid_plugin_id():
+    from jarvis_pc.appcontainer_profiles import (
+        AppContainerProfileError,
+        delete_plugin_profile,
+    )
+
+    with pytest.raises(AppContainerProfileError, match="Некорректный ID"):
+        delete_plugin_profile("../outside")
