@@ -3,7 +3,7 @@ requires = ["setuptools>=69", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "jarvis-pc"
+name = "jarvis-assistant"
 version = "0.1.0"
 description = "Offline-first desktop voice assistant for Windows 11"
 requires-python = ">=3.11"
@@ -15,7 +15,7 @@ integrations = ["keyring>=25", "requests>=2.31", "google-auth-oauthlib>=1.2", "g
 dev = ["pytest>=8.0", "ruff>=0.5"]
 
 [project.scripts]
-jarvis-pc = "jarvis_pc.__main__:main"
+jarvis = "jarvis_pc.__main__:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
