@@ -6,10 +6,13 @@ from pathlib import Path
 
 import pytest
 
-from jarvis_pc.appcontainer import run_plugin
+from jarvis_pc.appcontainer import AppContainerError, is_interactive_session, run_plugin
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="Windows AppContainer integration test")
+@pytest.mark.skipif(
+    sys.platform != "win32" or not is_interactive_session(),
+    reason="Requires an interactive Windows desktop; hosted CI uses a service session",
+)
 def test_appcontainer_denies_user_file_network_and_child_process(tmp_path, monkeypatch):
     local_app_data = Path(os.environ["LOCALAPPDATA"])
     secret = local_app_data / "jarvis-appcontainer-secret-canary.txt"
@@ -70,3 +73,18 @@ def handle(command):
         "child_process": False,
         "secret_environment": False,
     }
+
+
+
+@pytest.mark.skipif(
+    sys.platform != "win32" or is_interactive_session(),
+    reason="Only applies to non-interactive Windows sessions",
+)
+def test_noninteractive_windows_session_fails_closed(tmp_path):
+    plugin_dir = tmp_path / "plugin"
+    plugin_dir.mkdir()
+    (plugin_dir / "plugin.py").write_text(
+        "def handle(command): return 'must never execute'", encoding="utf-8"
+    )
+    with pytest.raises(AppContainerError, match="интерактивный рабочий стол"):
+        run_plugin("headless_canary", plugin_dir, "проверка")
