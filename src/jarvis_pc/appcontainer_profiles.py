@@ -62,14 +62,27 @@ def cleanup_stale_plugin_acl(plugin_id: str, plugin_dir: Path) -> None:
     kernel32.LocalFree.argtypes = [ctypes.c_void_p]
     kernel32.LocalFree.restype = ctypes.c_void_p
 
-    derive_sid = userenv.DeriveAppContainerSidFromAppContainerName
-    derive_sid.argtypes = [ctypes.c_wchar_p, ctypes.POINTER(ctypes.c_void_p)]
-    derive_sid.restype = ctypes.c_long
+    profile_name = "JARVISPlugin_" + plugin_id
+    create_profile = userenv.CreateAppContainerProfile
+    create_profile.argtypes = [
+        ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_wchar_p,
+        ctypes.c_void_p, ctypes.c_ulong, ctypes.POINTER(ctypes.c_void_p),
+    ]
+    create_profile.restype = ctypes.c_long
     sid = ctypes.c_void_p()
-    hr = int(derive_sid("JARVISPlugin_" + plugin_id, ctypes.byref(sid)))
+    hr = int(create_profile(
+        profile_name, "J.A.R.V.I.S plugin " + plugin_id,
+        "Restricted execution container for a J.A.R.V.I.S plugin",
+        None, 0, ctypes.byref(sid),
+    ))
+    if (hr & 0xFFFFFFFF) == _PROFILE_ALREADY_EXISTS:
+        derive_sid = userenv.DeriveAppContainerSidFromAppContainerName
+        derive_sid.argtypes = [ctypes.c_wchar_p, ctypes.POINTER(ctypes.c_void_p)]
+        derive_sid.restype = ctypes.c_long
+        hr = int(derive_sid(profile_name, ctypes.byref(sid)))
     if hr < 0 or not sid:
         raise AppContainerProfileError(
-            f"Не удалось получить SID профиля для очистки ACL (HRESULT 0x{hr & 0xFFFFFFFF:08X})."
+            f"Не удалось подготовить SID профиля для очистки ACL (HRESULT 0x{hr & 0xFFFFFFFF:08X})."
         )
 
     sid_text = ctypes.c_wchar_p()
