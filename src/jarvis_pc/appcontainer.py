@@ -639,12 +639,12 @@ def _run_plugin_native(
                     _revoke_access(access_path, sid_text, recursive=recursive)
                 except Exception as exc:
                     cleanup_errors.append(str(exc))
+            advapi32.FreeSid(sid)
             if cleanup_errors:
                 raise AppContainerError(
                     "Не удалось полностью отозвать временные ACL AppContainer: "
                     + "; ".join(cleanup_errors)
                 )
-            advapi32.FreeSid(sid)
         if temp_path:
             shutil.rmtree(temp_path, ignore_errors=True)
 
