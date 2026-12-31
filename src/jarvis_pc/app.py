@@ -1,6 +1,7 @@
 """Main desktop window for J.A.R.V.I.S-PC."""
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import sys
@@ -61,14 +62,22 @@ class PingWorker(QThread):
     @staticmethod
     def measure_ping() -> float:
         try:
+            ping_exe = str(
+                __import__("pathlib").Path(
+                    os.environ.get("SystemRoot", r"C:\\Windows")
+                ) / "System32" / "PING.EXE"
+            )
+            if not __import__("pathlib").Path(ping_exe).is_file():
+                return -1.0
             result = subprocess.run(
-                ["ping", "-n", "1", "-w", "1500", "1.1.1.1"],
+                [ping_exe, "-n", "1", "-w", "1500", "1.1.1.1"],
                 capture_output=True,
                 text=True,
                 encoding="cp866",
                 errors="replace",
                 timeout=2,
                 shell=False,
+                close_fds=True,
                 check=False,
             )
             match = re.search(r"time[=<]\s*(\d+)\s*ms", result.stdout, re.IGNORECASE)
