@@ -185,3 +185,36 @@ def test_profile_cleanup_rejects_invalid_plugin_id():
 
     with pytest.raises(AppContainerProfileError, match="Некорректный ID"):
         delete_plugin_profile("../outside")
+
+
+
+def test_startup_revokes_stale_plugin_acl_before_loading(tmp_path, monkeypatch):
+    package = tmp_path / "hello.jarvisplugin"
+    make_package(package)
+    installed = tmp_path / "installed"
+    PluginManager(installed).install(package)
+    calls = []
+
+    def cleanup(plugin_id, plugin_dir):
+        calls.append((plugin_id, plugin_dir))
+
+    monkeypatch.setattr("jarvis_pc.plugins.cleanup_stale_plugin_acl", cleanup)
+    manager = PluginManager(installed)
+
+    assert [item["id"] for item in manager.list_plugins()] == ["hello_world"]
+    assert calls == [("hello_world", installed / "hello_world")]
+
+
+def test_startup_disables_plugin_if_stale_acl_cleanup_fails(tmp_path, monkeypatch):
+    package = tmp_path / "hello.jarvisplugin"
+    make_package(package)
+    installed = tmp_path / "installed"
+    PluginManager(installed).install(package)
+
+    def fail_cleanup(plugin_id, plugin_dir):
+        from jarvis_pc.appcontainer_profiles import AppContainerProfileError
+        raise AppContainerProfileError("ACL cleanup failed")
+
+    monkeypatch.setattr("jarvis_pc.plugins.cleanup_stale_plugin_acl", fail_cleanup)
+    manager = PluginManager(installed)
+    assert manager.list_plugins() == []
