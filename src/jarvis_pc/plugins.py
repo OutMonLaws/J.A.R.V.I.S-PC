@@ -12,11 +12,38 @@ from types import ModuleType
 from typing import Any
 
 MAX_PACKAGE_BYTES = 2 * 1024 * 1024
+MAX_ARCHIVE_BYTES = 3 * 1024 * 1024
 PLUGIN_ID = re.compile(r"^[a-z][a-z0-9_-]{1,39}$")
+
+# Commands handled by J.A.R.V.I.S itself must never be shadowed by plugins.
+RESERVED_COMMANDS = {
+    "помощь", "что ты умеешь", "help",
+    "время", "сколько времени", "который час",
+    "дата", "какое сегодня число", "сегодняшняя дата",
+    "состояние системы", "статус системы", "информация о системе",
+    "открой блокнот", "запусти блокнот",
+    "открой калькулятор", "запусти калькулятор",
+    "открой проводник", "запусти проводник",
+    "открой загрузки", "открой папку загрузки",
+    "открой браузер", "запусти браузер",
+    "открой настройки", "открой параметры windows",
+    "проверь почту", "проверь мою почту", "прочитай почту",
+    "последние письма", "что в почте", "есть ли новые письма",
+    "какие у меня сегодня события", "что у меня сегодня", "расписание",
+    "события календаря", "ближайшие события", "что в календаре",
+    "мои репозитории", "покажи репозитории", "репозитории github",
+    "мои проекты на github", "отправить письмо", "напиши письмо",
+    "новое письмо", "создать событие", "добавить событие",
+    "запланировать событие",
+}
 
 
 class PluginError(ValueError):
     """Raised when a plugin package is invalid or cannot be loaded."""
+
+
+def _normalize_command(command: str) -> str:
+    return " ".join(command.casefold().replace("ё", "е").strip().split())
 
 
 class PluginManager:
@@ -43,13 +70,16 @@ class PluginManager:
             raise PluginError("Ожидается файл с расширением .jarvisplugin.")
         try:
             with zipfile.ZipFile(package) as archive:
-                names = set(archive.namelist())
-                if names != {"manifest.json", "plugin.py"}:
+                entries = archive.infolist()
+                names = [info.filename for info in entries]
+                if len(names) != 2 or set(names) != {"manifest.json", "plugin.py"}:
                     raise PluginError(
-                        "Пакет должен содержать только manifest.json и plugin.py."
+                        "Пакет должен содержать ровно manifest.json и plugin.py без дубликатов."
                     )
-                if any(info.file_size > MAX_PACKAGE_BYTES for info in archive.infolist()):
+                if any(info.file_size > MAX_PACKAGE_BYTES for info in entries):
                     raise PluginError("Файл плагина превышает допустимый размер 2 МБ.")
+                if sum(info.file_size for info in entries) > MAX_ARCHIVE_BYTES:
+                    raise PluginError("Распакованный пакет превышает допустимый размер 3 МБ.")
                 manifest = json.loads(archive.read("manifest.json").decode("utf-8"))
                 source = archive.read("plugin.py")
         except (OSError, zipfile.BadZipFile, UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -57,6 +87,7 @@ class PluginManager:
 
         self._validate_manifest(manifest)
         plugin_id = manifest["id"]
+        self._validate_command_collisions(manifest)
         target = self.plugin_dir / plugin_id
         if target.exists():
             raise PluginError(f"Плагин «{plugin_id}» уже установлен.")
@@ -92,13 +123,34 @@ class PluginManager:
             not isinstance(item, str) or not item.strip() for item in commands
         ):
             raise PluginError("commands должен быть непустым списком команд.")
+        normalized = [_normalize_command(item) for item in commands]
+        if len(normalized) != len(set(normalized)):
+            raise PluginError("Список commands содержит повторяющиеся команды.")
         if not isinstance(manifest["permissions"], list) or any(
             not isinstance(item, str) for item in manifest["permissions"]
         ):
             raise PluginError("permissions должен быть списком строк.")
 
+    def _validate_command_collisions(self, manifest: dict[str, Any]) -> None:
+        commands = {_normalize_command(item) for item in manifest["commands"]}
+        reserved = commands & RESERVED_COMMANDS
+        if reserved:
+            raise PluginError(
+                "Плагин не может переопределять встроенные команды: "
+                + ", ".join(sorted(reserved))
+            )
+        for installed, _module in self._loaded.values():
+            existing = {_normalize_command(item) for item in installed["commands"]}
+            overlap = commands & existing
+            if overlap:
+                raise PluginError(
+                    "Команда уже принадлежит установленному плагину: "
+                    + ", ".join(sorted(overlap))
+                )
+
     def _load_one(self, folder: Path, manifest: dict[str, Any]) -> None:
         plugin_id = manifest["id"]
+        self._validate_command_collisions(manifest)
         path = folder / "plugin.py"
         spec = importlib.util.spec_from_file_location(f"jarvis_plugin_{plugin_id}", path)
         if spec is None or spec.loader is None:
@@ -120,16 +172,16 @@ class PluginManager:
                     raise PluginError("ID плагина не совпадает с именем каталога.")
                 self._load_one(folder, manifest)
             except Exception:
-                # A broken third-party plugin must not prevent J.A.R.V.I.S startup.
+                # A broken or conflicting third-party plugin must not prevent startup.
                 self._loaded.pop(folder.name, None)
 
     def list_plugins(self) -> list[dict[str, Any]]:
         return [dict(manifest) for manifest, _ in self._loaded.values()]
 
     def handle(self, command: str) -> str | None:
-        normalized = " ".join(command.casefold().strip().split())
+        normalized = _normalize_command(command)
         for manifest, module in self._loaded.values():
-            commands = {" ".join(item.casefold().strip().split()) for item in manifest["commands"]}
+            commands = {_normalize_command(item) for item in manifest["commands"]}
             if normalized not in commands:
                 continue
             try:
