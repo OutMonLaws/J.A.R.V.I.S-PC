@@ -166,6 +166,9 @@ def _windows_apis():
     kernel32.GetExitCodeProcess.restype = wintypes.BOOL
     kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
     kernel32.CloseHandle.restype = wintypes.BOOL
+    kernel32.GetEnvironmentStringsW.restype = ctypes.c_void_p
+    kernel32.FreeEnvironmentStringsW.argtypes = [ctypes.c_void_p]
+    kernel32.FreeEnvironmentStringsW.restype = wintypes.BOOL
     kernel32.LocalFree.argtypes = [ctypes.c_void_p]
     kernel32.LocalFree.restype = ctypes.c_void_p
 
@@ -238,16 +241,36 @@ def _grant_access(path: Path, sid_text: str, permission: str, *, recursive: bool
         raise AppContainerError(f"Не удалось выдать минимальные ACL для AppContainer: {detail}")
 
 
-def _create_environment(temp_dir: Path, current_dir: Path, extra_paths: tuple[Path, ...]) -> ctypes.Array:
+def _create_environment(
+    temp_dir: Path, current_dir: Path, extra_paths: tuple[Path, ...], kernel32
+) -> ctypes.Array:
+    """Build a minimal environment while preserving Windows drive-current-dir entries."""
     system_root = os.environ.get("SystemRoot", r"C:\Windows")
-    drive_directories: dict[str, str] = {}
+    raw_environment = kernel32.GetEnvironmentStringsW()
+    if not raw_environment:
+        raise _win_error("GetEnvironmentStringsW")
+    drive_entries: dict[str, str] = {}
+    try:
+        chars = ctypes.cast(raw_environment, ctypes.POINTER(ctypes.c_wchar))
+        base_address = ctypes.addressof(chars.contents)
+        offset = 0
+        while True:
+            entry = ctypes.wstring_at(base_address + offset * ctypes.sizeof(ctypes.c_wchar))
+            if not entry:
+                break
+            if len(entry) >= 4 and entry[0] == "=" and entry[2:4] == ":=":
+                drive_entries[entry[:3]] = entry[4:]
+            offset += len(entry) + 1
+    finally:
+        kernel32.FreeEnvironmentStringsW(raw_environment)
+
     for path in (current_dir, temp_dir, *extra_paths):
         if path.drive:
-            drive_directories.setdefault(path.drive.upper(), str(path))
-    entries = {
-        "=" + drive: directory
-        for drive, directory in drive_directories.items()
-    }
+            drive_entries.setdefault("=" + path.drive.upper(), str(path))
+    if current_dir.drive:
+        drive_entries["=" + current_dir.drive.upper()] = str(current_dir)
+
+    entries = dict(drive_entries)
     entries.update({
         "SystemRoot": system_root,
         "WINDIR": system_root,
@@ -257,7 +280,9 @@ def _create_environment(temp_dir: Path, current_dir: Path, extra_paths: tuple[Pa
         "PYTHONIOENCODING": "utf-8",
         "PYTHONDONTWRITEBYTECODE": "1",
     })
-    block = "\0".join(f"{key}={value}" for key, value in sorted(entries.items(), key=lambda item: item[0].casefold())) + "\0\0"
+    block = "\0".join(
+        f"{key}={value}" for key, value in sorted(entries.items(), key=lambda item: item[0].casefold())
+    ) + "\0\0"
     return ctypes.create_unicode_buffer(block)
 
 
@@ -358,7 +383,7 @@ def run_plugin(
                 str(plugin_file), str(request_path), str(response_path),
             ])
         )
-        environment = _create_environment(temp_path, plugin_dir, (python, runner))
+        environment = _create_environment(temp_path, plugin_dir, (python, runner), kernel32)
         flags = (
             EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED
             | CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT
