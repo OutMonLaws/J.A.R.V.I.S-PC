@@ -7,7 +7,6 @@ import sys
 from pathlib import Path
 
 _PLUGIN_ID = re.compile(r"^[a-z][a-z0-9_-]{1,39}$")
-_PROFILE_NOT_FOUND = 0x80070490  # HRESULT_FROM_WIN32(ERROR_NOT_FOUND)
 
 
 class AppContainerProfileError(RuntimeError):
