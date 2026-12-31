@@ -193,3 +193,40 @@ def test_router_preserves_text_case_for_browser_entry(monkeypatch):
         ("type_text", "Привет, J.A.R.V.I.S!"),
         ("find_text", "Privacy Policy"),
     ]
+
+
+
+def test_router_preserves_case_in_direct_url(monkeypatch):
+    router = CommandRouter()
+    calls = []
+    monkeypatch.setattr(
+        "jarvis_pc.commands.browser_control.open_destination",
+        lambda browser, destination: calls.append((browser, destination)) or "Открыто.",
+    )
+
+    router.handle("Открой https://example.com/CaseSensitive/Path?Token=AbC")
+
+    assert calls == [
+        ("", "https://example.com/CaseSensitive/Path?Token=AbC")
+    ]
+
+
+def test_router_preserves_case_in_site_and_web_search(monkeypatch):
+    router = CommandRouter()
+    calls = []
+    monkeypatch.setattr(
+        "jarvis_pc.commands.browser_control.open_destination",
+        lambda browser, destination: calls.append((browser, destination)) or "Открыто.",
+    )
+    monkeypatch.setattr(
+        "jarvis_pc.commands.browser_control.search_web",
+        lambda browser, query: calls.append((browser, query)) or "Найдено.",
+    )
+
+    router.handle("Открой сайт Example.com/SomePath")
+    router.handle("Загугли J.A.R.V.I.S Python API")
+
+    assert calls == [
+        ("", "Example.com/SomePath"),
+        ("", "J.A.R.V.I.S Python API"),
+    ]
