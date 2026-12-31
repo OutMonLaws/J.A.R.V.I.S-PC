@@ -38,4 +38,5 @@ jobs:
       - name: Audit installed dependencies for known vulnerabilities
         run: |
           python -m pip install pip-audit
-          pip-audit --skip-editable --strict
+          python -m pip uninstall -y jarvis-pc
+          pip-audit --strict
