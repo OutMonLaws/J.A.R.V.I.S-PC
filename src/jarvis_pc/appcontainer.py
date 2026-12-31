@@ -238,11 +238,17 @@ def _grant_access(path: Path, sid_text: str, permission: str, *, recursive: bool
         raise AppContainerError(f"Не удалось выдать минимальные ACL для AppContainer: {detail}")
 
 
-def _create_environment(temp_dir: Path) -> ctypes.Array:
+def _create_environment(temp_dir: Path, current_dir: Path, extra_paths: tuple[Path, ...]) -> ctypes.Array:
     system_root = os.environ.get("SystemRoot", r"C:\Windows")
-    drive = temp_dir.drive.upper()
+    drive_directories: dict[str, str] = {}
+    for path in (current_dir, temp_dir, *extra_paths):
+        if path.drive:
+            drive_directories.setdefault(path.drive.upper(), str(path))
     entries = {
-        "=" + drive: str(temp_dir),
+        "=" + drive: directory
+        for drive, directory in drive_directories.items()
+    }
+    entries.update({
         "SystemRoot": system_root,
         "WINDIR": system_root,
         "TEMP": str(temp_dir),
@@ -250,8 +256,8 @@ def _create_environment(temp_dir: Path) -> ctypes.Array:
         "PATH": str(Path(sys.executable).parent),
         "PYTHONIOENCODING": "utf-8",
         "PYTHONDONTWRITEBYTECODE": "1",
-    }
-    block = "\0".join(f"{key}={value}" for key, value in sorted(entries.items())) + "\0\0"
+    })
+    block = "\0".join(f"{key}={value}" for key, value in sorted(entries.items(), key=lambda item: item[0].casefold())) + "\0\0"
     return ctypes.create_unicode_buffer(block)
 
 
@@ -352,7 +358,7 @@ def run_plugin(
                 str(plugin_file), str(request_path), str(response_path),
             ])
         )
-        environment = _create_environment(temp_path)
+        environment = _create_environment(temp_path, plugin_dir, (python, runner))
         flags = (
             EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED
             | CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT
