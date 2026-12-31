@@ -109,8 +109,8 @@ and file are removed after the check.
 
 AppContainer execution requires an interactive Windows desktop. Background
 service sessions are rejected because Windows may fail to initialize USER32
-for AppContainer processes there. The Windows GitHub Actions runner uses a
-non-interactive service session, so its real isolation test is skipped there.
+for AppContainer processes there. The Windows GitHub Actions runner cannot initialize USER32 inside AppContainer;
+the live isolation probe is skipped there after the launcher fails closed.
 **The AppContainer implementation is present, but its filesystem/network/
 credential isolation still needs a successful test in an interactive Windows
 11 session before it should be described as fully verified.** Run
