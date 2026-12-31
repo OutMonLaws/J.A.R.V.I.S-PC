@@ -123,13 +123,19 @@ def google_credentials() -> Any:
 
 def send_email(recipient: str, subject: str, body: str) -> str:
     """Send one plain-text email after the UI has obtained explicit confirmation."""
+    from email.utils import parseaddr
+
     recipient = recipient.strip()
     subject = subject.strip()
     body = body.strip()
-    if not recipient or "@" not in recipient or recipient.startswith("@") or recipient.endswith("@"):
+    parsed_recipient = parseaddr(recipient)[1]
+    if (
+        not parsed_recipient or "@" not in parsed_recipient
+        or any(char in recipient for char in "\\r\\n")
+    ):
         raise IntegrationError("Укажите корректный адрес получателя.")
-    if not subject:
-        raise IntegrationError("Тема письма не может быть пустой.")
+    if not subject or any(char in subject for char in "\\r\\n"):
+        raise IntegrationError("Укажите тему письма без переносов строк.")
     if not body:
         raise IntegrationError("Текст письма не может быть пустым.")
     try:
@@ -161,7 +167,6 @@ def create_calendar_event(summary: str, start: str, end: str, description: str =
         raise IntegrationError("Необходимо указать начало и окончание события.")
     try:
         from datetime import datetime
-        from googleapiclient.discovery import build
 
         start_dt = datetime.fromisoformat(start)
         end_dt = datetime.fromisoformat(end)
@@ -169,6 +174,8 @@ def create_calendar_event(summary: str, start: str, end: str, description: str =
             raise IntegrationError("Для события требуется часовой пояс.")
         if end_dt <= start_dt:
             raise IntegrationError("Окончание события должно быть позже начала.")
+        from googleapiclient.discovery import build
+
         event = {
             "summary": summary,
             "description": description.strip(),
