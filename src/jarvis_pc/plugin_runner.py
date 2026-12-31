@@ -11,6 +11,11 @@ from pathlib import Path
 
 
 def main() -> int:
+    # Windows console code pages may not encode plugin responses in Russian.
+    # The parent process exchanges UTF-8 JSON, so force UTF-8 on all stdio streams.
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     if len(sys.argv) != 2:
         return 2
     plugin_path = Path(sys.argv[1]).resolve()
