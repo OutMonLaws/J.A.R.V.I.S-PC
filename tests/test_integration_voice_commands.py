@@ -43,6 +43,16 @@ def test_email_send_rejects_empty_subject_before_network_access() -> None:
         send_email("person@example.com", "", "Текст")
 
 
+def test_email_send_rejects_newline_in_recipient_before_network_access() -> None:
+    with pytest.raises(IntegrationError, match="адрес получателя"):
+        send_email("person@example.com\\r\\nBcc: other@example.com", "Тема", "Текст")
+
+
+def test_email_send_rejects_newline_in_subject_before_network_access() -> None:
+    with pytest.raises(IntegrationError, match="тему письма"):
+        send_email("person@example.com", "Тема\\r\\nBcc: other@example.com", "Текст")
+
+
 def test_calendar_create_rejects_empty_title_before_network_access() -> None:
     with pytest.raises(IntegrationError, match="Название события"):
         create_calendar_event("", "2027-01-01T10:00:00+02:00", "2027-01-01T11:00:00+02:00")
