@@ -33,3 +33,49 @@ def test_system_executable_uses_absolute_windows_system_directory(tmp_path, monk
     executable = CommandRouter._system_executable("PING.EXE")
 
     assert executable == str(tmp_path / "System32" / "PING.EXE")
+
+
+def test_command_sequence_runs_allowlisted_steps_in_order(monkeypatch) -> None:
+    router = CommandRouter()
+    calls = []
+
+    def fake_handle(command: str) -> str:
+        calls.append(command)
+        return f"done: {command}"
+
+    monkeypatch.setattr(router, "handle", fake_handle)
+    result = router.handle_sequence("открой блокнот, затем открой калькулятор и открой проводник")
+
+    assert calls == ["открой блокнот", "открой калькулятор", "открой проводник"]
+    assert "Цепочка выполнена" in result
+
+
+def test_command_sequence_stops_at_first_failed_step(monkeypatch) -> None:
+    router = CommandRouter()
+    calls = []
+
+    def fake_handle(command: str) -> str:
+        calls.append(command)
+        if command == "сломай всё":
+            return "Неизвестная команда."
+        return "Выполнено."
+
+    monkeypatch.setattr(router, "handle", fake_handle)
+    result = router.handle_sequence("открой блокнот, затем сломай всё, потом открой проводник")
+
+    assert calls == ["открой блокнот", "сломай всё"]
+    assert "остановлена на шаге 2" in result
+
+
+def test_command_sequence_rejects_more_than_eight_steps() -> None:
+    command = " затем ".join(["открой блокнот"] * 9)
+    result = CommandRouter().handle_sequence(command)
+    assert "не более 8" in result
+
+
+def test_youtube_open_command_is_supported(monkeypatch) -> None:
+    opened = []
+    monkeypatch.setattr("jarvis_pc.commands.webbrowser.open", lambda url: opened.append(url))
+    result = CommandRouter().handle("открой ютуб")
+    assert opened == ["https://www.youtube.com/"]
+    assert "YouTube" in result
