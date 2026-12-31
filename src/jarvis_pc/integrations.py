@@ -47,7 +47,7 @@ def _validate_email_recipient(recipient: str) -> str:
     if not isinstance(recipient, str):
         raise IntegrationError("Укажите один корректный адрес получателя.")
     candidate = recipient.strip()
-    if not candidate or any(char in candidate for char in "\r\n,;<>"):
+    if not candidate or any(char in candidate for char in "\\r\\n,;< >".replace(" ", "")):
         raise IntegrationError("Укажите один адрес получателя без дополнительных адресов.")
     try:
         parsed = Address(addr_spec=candidate)
@@ -94,9 +94,11 @@ def is_connected(provider: str) -> bool:
 
 
 def connect_github(token: str) -> str:
+    if not isinstance(token, str):
+        raise IntegrationError("Токен GitHub должен быть строкой.")
     token = token.strip()
-    if not token:
-        raise IntegrationError("Токен GitHub не может быть пустым.")
+    if not token or len(token) > 512:
+        raise IntegrationError("Токен GitHub пуст или превышает допустимую длину.")
     try:
         import requests
         response = requests.get(
@@ -130,7 +132,6 @@ def connect_google(client_file: str) -> str:
         from googleapiclient.discovery import build
         gmail = build("gmail", "v1", credentials=credentials, cache_discovery=False)
         profile = gmail.users().getProfile(userId="me").execute()
-        # Persist only after the newly granted credentials pass a real API check.
         _save_secret(GOOGLE_KEY, credentials.to_json())
         return str(profile.get("emailAddress", "Google аккаунт подключён"))
     except IntegrationError:
@@ -158,12 +159,18 @@ def google_credentials() -> Any:
 def send_email(recipient: str, subject: str, body: str) -> str:
     """Send one plain-text email after the UI has obtained explicit confirmation."""
     recipient = _validate_email_recipient(recipient)
+    if not isinstance(subject, str) or not isinstance(body, str):
+        raise IntegrationError("Тема и текст письма должны быть строками.")
     subject = subject.strip()
     body = body.strip()
-    if not subject or any(char in subject for char in "\r\n"):
+    if not subject or any(char in subject for char in "\\r\\n"):
         raise IntegrationError("Укажите тему письма без переносов строк.")
+    if len(subject) > 200:
+        raise IntegrationError("Тема письма не должна превышать 200 символов.")
     if not body:
         raise IntegrationError("Текст письма не может быть пустым.")
+    if len(body) > 100_000:
+        raise IntegrationError("Текст письма не должен превышать 100 000 символов.")
     try:
         import base64
         from email.mime.text import MIMEText
@@ -213,7 +220,7 @@ def create_calendar_event(summary: str, start: str, end: str, description: str =
 
         event = {
             "summary": summary,
-            "description": description.strip(),
+            "description": description,
             "start": {"dateTime": start_dt.isoformat()},
             "end": {"dateTime": end_dt.isoformat()},
         }
