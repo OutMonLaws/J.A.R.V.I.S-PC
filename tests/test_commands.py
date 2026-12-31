@@ -1,0 +1,16 @@
+from jarvis_pc.commands import CommandRouter
+
+
+def test_help_is_available_offline() -> None:
+    result = CommandRouter().handle("помощь")
+    assert "открой блокнот" in result
+
+
+def test_time_command_returns_local_time() -> None:
+    result = CommandRouter().handle("время")
+    assert "Локальное время:" in result
+
+
+def test_unknown_command_is_rejected() -> None:
+    result = CommandRouter().handle("удали все файлы")
+    assert "Неизвестная команда" in result
