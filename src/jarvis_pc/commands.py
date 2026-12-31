@@ -99,7 +99,7 @@ class CommandRouter:
             return "Открываю YouTube."
 
 
-        page_find = re.fullmatch(r"найди на странице\\s+(.+)", normalized)
+        page_find = re.fullmatch(r"найди на странице\s+(.+)", normalized)
         if page_find:
             if not self.preferred_browser:
                 return "Сначала выберите браузер в настройках J.A.R.V.I.S."
@@ -107,7 +107,7 @@ class CommandRouter:
                 self.preferred_browser, "find_text", page_find.group(1)
             )
 
-        text_entry = re.fullmatch(r"введи текст\\s+(.+)", normalized)
+        text_entry = re.fullmatch(r"введи текст\s+(.+)", normalized)
         if text_entry:
             if not self.preferred_browser:
                 return "Сначала выберите браузер в настройках J.A.R.V.I.S."
