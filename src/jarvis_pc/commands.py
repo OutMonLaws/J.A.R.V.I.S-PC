@@ -98,6 +98,26 @@ class CommandRouter:
                 return f"Не удалось открыть YouTube: {exc}"
             return "Открываю YouTube."
 
+
+        browser_actions = {
+            "назад": "back", "вернись назад": "back", "предыдущая страница": "back",
+            "вперёд": "forward", "вперед": "forward", "следующая страница": "forward",
+            "обнови страницу": "reload", "перезагрузи страницу": "reload",
+            "новая вкладка": "new_tab", "открой новую вкладку": "new_tab",
+            "закрой вкладку": "close_tab", "закрой текущую вкладку": "close_tab",
+            "следующая вкладка": "next_tab", "переключи вкладку": "next_tab",
+            "предыдущая вкладка": "previous_tab",
+            "найди на странице": "find",
+            "прокрути вниз": "scroll_down", "прокрути вверх": "scroll_up",
+            "в начало страницы": "top", "в конец страницы": "bottom",
+        }
+        if normalized in browser_actions:
+            if not self.preferred_browser:
+                return "Сначала выберите браузер в настройках J.A.R.V.I.S."
+            return browser_control.control_browser(
+                self.preferred_browser, browser_actions[normalized]
+            )
+
         direct_url = re.fullmatch(r"открой\s+(https?://\S+)", normalized)
         if direct_url:
             return browser_control.open_destination(self.preferred_browser, direct_url.group(1))
