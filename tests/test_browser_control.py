@@ -1,5 +1,3 @@
-from pathlib import Path
-
 from jarvis_pc import browser_control
 
 
