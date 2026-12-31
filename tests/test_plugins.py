@@ -254,3 +254,29 @@ def test_startup_skips_symlinked_plugin_manifest(tmp_path):
     manager = PluginManager(plugin_root)
 
     assert manager.list_plugins() == []
+
+def test_plugin_timeout_terminates_descendant_process(tmp_path):
+    import sys
+
+    package = tmp_path / "tree.jarvisplugin"
+    marker = tmp_path / "descendant-survived.txt"
+    child_code = (
+        "import pathlib, time; time.sleep(4); "
+        f"pathlib.Path({str(marker)!r}).write_text('survived', encoding='utf-8')"
+    )
+    source = (
+        "import subprocess, sys, time\\n"
+        "def handle(command):\\n"
+        f"    subprocess.Popen([sys.executable, '-c', {child_code!r}])\\n"
+        "    time.sleep(10)\\n"
+        "    return 'late'\\n"
+    )
+    make_package(package, source=source)
+    manager = PluginManager(tmp_path / "installed")
+
+    response = manager.handle("скажи привет")
+
+    assert "превысил лимит времени" in response
+    import time
+    time.sleep(1.5)
+    assert not marker.exists()
