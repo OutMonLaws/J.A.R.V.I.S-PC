@@ -163,13 +163,25 @@ def integration_action_for(command: str) -> str | None:
     return None
 
 
+def parse_voice_datetime(value: str) -> datetime | None:
+    """Parse common spoken date/time renderings without guessing missing values."""
+    cleaned = " ".join(value.lower().replace(" в ", " ").split())
+    for pattern in ("%d.%m.%Y %H:%M", "%d %m %Y %H %M",
+                    "%d.%m.%Y %H %M", "%d %m %Y %H:%M"):
+        try:
+            return datetime.strptime(cleaned, pattern)
+        except ValueError:
+            continue
+    return None
+
+
 def parse_voice_draft_command(command: str, kind: str) -> tuple[str, str] | None:
     """Parse an explicit voice field command for an open email/event draft."""
     normalized = " ".join(command.lower().replace("ё", "е").split())
     prefixes = {
         "email": {
             "recipient": ("получатель ", "кому "),
-            "subject": ("тема ", "тема письма "),
+            "subject": ("тема письма ", "тема "),
             "body": ("текст ", "текст письма ", "сообщение "),
         },
         "event": {
@@ -600,12 +612,12 @@ class JarvisWindow(QMainWindow):
                     elif field == "description":
                         dialog.description.setPlainText(value)
                     elif field in {"start", "end"}:
-                        parsed_time = QDateTime.fromString(value, "dd.MM.yyyy HH:mm")
-                        if not parsed_time.isValid():
-                            self.speech.speak("Не распознал дату. Произнесите её в формате день точка месяц точка год, затем часы и минуты.")
+                        parsed_time = parse_voice_datetime(value)
+                        if parsed_time is None:
+                            self.speech.speak("Не распознал дату. Произнесите день, месяц, год, часы и минуты.")
                             self.log(f"Не удалось распознать дату для поля {field}: {value}")
                             return
-                        getattr(dialog, field).setDateTime(parsed_time)
+                        getattr(dialog, field).setDateTime(QDateTime(parsed_time))
                 self.log(f"Голосом заполнено поле: {field}.")
                 self.speech.speak("Поле заполнено, сэр.")
                 return
