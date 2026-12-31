@@ -230,7 +230,7 @@ def parse_voice_draft_command(command: str, kind: str) -> tuple[str, str] | None
                     return None
                 if field == "recipient":
                     from email.headerregistry import Address
-                    if any(char in value for char in "\\r\\n,;<>"):
+                    if any(char in value for char in "\r\n,;<>"):
                         return None
                     try:
                         parsed = Address(addr_spec=value)
@@ -239,7 +239,7 @@ def parse_voice_draft_command(command: str, kind: str) -> tuple[str, str] | None
                     if parsed.addr_spec != value or "@" not in value:
                         return None
                 if field in {"subject", "summary"} and any(
-                    char in value for char in "\\r\\n"
+                    char in value for char in "\r\n"
                 ):
                     return None
                 return field, value
@@ -451,9 +451,9 @@ class PluginsDialog(QDialog):
         if not plugins:
             self.plugin_list.setPlainText("Плагины пока не установлены.")
             return
-        self.plugin_list.setPlainText("\\n\\n".join(
-            f"{item['name']}  v{item['version']}\\nID: {item['id']}\\n"
-            f"{item['description']}\\nКоманды: {', '.join(item['commands'])}\\n"
+        self.plugin_list.setPlainText("\n\n".join(
+            f"{item['name']}  v{item['version']}\nID: {item['id']}\n"
+            f"{item['description']}\nКоманды: {', '.join(item['commands'])}\n"
             f"Разрешения: {', '.join(item['permissions']) or 'не заявлены'}"
             for item in plugins
         ))
