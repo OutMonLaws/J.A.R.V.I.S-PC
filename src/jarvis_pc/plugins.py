@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from .appcontainer import AppContainerError, run_plugin
+from .appcontainer_profiles import AppContainerProfileError, delete_plugin_profile
 
 MAX_PACKAGE_BYTES = 2 * 1024 * 1024
 MAX_ARCHIVE_BYTES = 3 * 1024 * 1024
@@ -235,5 +236,11 @@ class PluginManager:
     def remove(self, plugin_id: str) -> None:
         if plugin_id not in self._loaded:
             raise PluginError("Плагин не найден или не загружен.")
+        try:
+            # Delete the Windows profile before removing package files. If the
+            # profile is still in use, preserve the plugin so cleanup can retry.
+            delete_plugin_profile(plugin_id)
+        except AppContainerProfileError as exc:
+            raise PluginError(str(exc)) from exc
         shutil.rmtree(self.plugin_dir / plugin_id)
         del self._loaded[plugin_id]
