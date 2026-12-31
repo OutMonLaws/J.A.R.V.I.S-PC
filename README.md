@@ -58,9 +58,13 @@ After connecting accounts, voice commands are available:
 - **«Джарвис» → «Проверь почту»** — shows recent inbox messages.
 - **«Джарвис» → «Какие у меня сегодня события»** — shows upcoming Calendar events.
 - **«Джарвис» → «Мои репозитории»** — lists GitHub repositories.
+- **«Джарвис» → «Отправить письмо»** — opens a form for recipient, subject, and body.
+- **«Джарвис» → «Создать событие»** — opens a form for title, start/end time, and description.
 
-These account lookups run in a background worker so the main window stays responsive.
-They are read-only; the assistant does not send email or modify calendar events.
+Before sending an email or creating a calendar event, J.A.R.V.I.S displays
+the complete details and requires a separate **Yes** confirmation. Choosing
+**No** or closing the form cancels the action. Google API requests run in a
+background worker so the main window stays responsive.
 
 Tokens and OAuth refresh credentials are stored through Windows Credential
 Manager using the keyring library. The OAuth JSON file is read locally and is
