@@ -175,6 +175,16 @@ def parse_voice_datetime(value: str) -> datetime | None:
     return None
 
 
+def is_voice_draft_cancel_command(command: str) -> bool:
+    """Recognize explicit cancellation phrases while a draft dialog is open."""
+    normalized = " ".join(command.lower().replace("ё", "е").split())
+    return normalized in {
+        "отмена", "отмени", "отмени письмо", "отмени событие",
+        "отменить письмо", "отменить событие", "закрыть черновик",
+        "отмени черновик", "отменить черновик",
+    }
+
+
 def parse_voice_draft_command(command: str, kind: str) -> tuple[str, str] | None:
     """Parse an explicit voice field command for an open email/event draft."""
     normalized = " ".join(command.lower().replace("ё", "е").split())
@@ -595,6 +605,12 @@ class JarvisWindow(QMainWindow):
         if not command:
             return
         if self.active_voice_dialog is not None and self.active_voice_kind is not None:
+            if is_voice_draft_cancel_command(command):
+                self.active_voice_dialog.reject()
+                self.log("Голосовая отмена черновика.")
+                self.speech.speak("Черновик отменён, сэр.")
+                self.command_input.clear()
+                return
             parsed = parse_voice_draft_command(command, self.active_voice_kind)
             if parsed is not None:
                 field, value = parsed
