@@ -471,6 +471,8 @@ class JarvisWindow(QMainWindow):
         self.resize(980, 790)
         self.setMinimumSize(720, 650)
         self.router = CommandRouter()
+        self.plugin_manager = PluginManager()
+        self.setAcceptDrops(True)
         self.monitor = SystemMonitor()
         self.speech = SpeechOutput()
         self.listener: WakeWordWorker | None = None
@@ -552,6 +554,13 @@ class JarvisWindow(QMainWindow):
         command_row.addWidget(self.command_input, 1)
         command_row.addWidget(self.send_button)
 
+        self.plugins_button = QPushButton("УПРАВЛЕНИЕ ПЛАГИНАМИ  •  УСТАНОВИТЬ ФАЙЛ")
+        self.plugins_button.clicked.connect(self.open_plugins)
+        self.plugins_button.setStyleSheet(
+            "QPushButton { background: #14283a; color: #bce7ff; border: 1px solid #347eae; "
+            "border-radius: 9px; padding: 10px 16px; font-weight: 600; }"
+        )
+
         self.integrations_button = QPushButton("ПОДКЛЮЧЕНИЯ: GITHUB / GMAIL / CALENDAR")
         self.integrations_button.clicked.connect(self.open_integrations)
         self.integrations_button.setStyleSheet(
@@ -585,6 +594,7 @@ class JarvisWindow(QMainWindow):
         layout.addWidget(metrics_title)
         layout.addLayout(metrics_grid)
         layout.addLayout(command_row)
+        layout.addWidget(self.plugins_button)
         layout.addWidget(self.integrations_button)
         layout.addWidget(self.listener_button)
         layout.addWidget(terminal_title)
@@ -602,6 +612,24 @@ class JarvisWindow(QMainWindow):
         self.ping_worker.latency_updated.connect(self.update_ping)
         self.ping_worker.start()
         QTimer.singleShot(300, self.start_listener)
+
+    def open_plugins(self) -> None:
+        PluginsDialog(self.plugin_manager, self).exec()
+
+    def dragEnterEvent(self, event) -> None:
+        if any(url.toLocalFile().lower().endswith(".jarvisplugin") for url in event.mimeData().urls()):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dropEvent(self, event) -> None:
+        paths = [
+            url.toLocalFile() for url in event.mimeData().urls()
+            if url.toLocalFile().lower().endswith(".jarvisplugin")
+        ]
+        if paths:
+            PluginsDialog(self.plugin_manager, self).install_package(paths[0])
+            event.acceptProposedAction()
 
     def open_integrations(self) -> None:
         dialog = IntegrationsDialog(self)
@@ -753,6 +781,12 @@ class JarvisWindow(QMainWindow):
             self.integration_worker.completed.connect(self.on_integration_completed)
             self.integration_worker.failed.connect(self.on_integration_failed)
             self.integration_worker.start()
+            return
+        plugin_response = self.plugin_manager.handle(command)
+        if plugin_response is not None:
+            self.log(plugin_response)
+            self.speech.speak(plugin_response)
+            self.command_input.clear()
             return
         response = self.router.handle(command)
         self.log(response)
