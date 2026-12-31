@@ -9,15 +9,16 @@ import threading
 from pathlib import Path
 from datetime import datetime
 
-from PySide6.QtCore import QDateTime, QThread, Qt, Signal, QTimer
+from PySide6.QtCore import QDateTime, QThread, Qt, Signal, QTimer, QSettings
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
-    QApplication, QDateTimeEdit, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
+    QApplication, QComboBox, QDateTimeEdit, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
     QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QInputDialog,
     QMessageBox, QPushButton, QTextEdit, QVBoxLayout, QWidget,
 )
 
 from jarvis_pc.commands import CommandRouter
+from jarvis_pc import browser_control
 from jarvis_pc.plugins import PluginError, PluginManager
 from jarvis_pc.core_widget import CoreWidget
 from jarvis_pc import integrations
@@ -505,6 +506,42 @@ class PluginsDialog(QDialog):
         self.refresh()
 
 
+class BrowserSettingsDialog(QDialog):
+    """Choose the browser J.A.R.V.I.S uses for generic browser requests."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Настройки браузера")
+        self.setMinimumWidth(390)
+        settings = QSettings("OutMonLaws", "JARVIS-PC")
+        layout = QFormLayout(self)
+        self.browser_choice = QComboBox()
+        self.browser_choice.addItem("Системный браузер по умолчанию", "")
+        installed = browser_control.installed_browsers()
+        for key, label in browser_control.BROWSER_NAMES.items():
+            if key in installed:
+                self.browser_choice.addItem(label, key)
+        saved = settings.value("browser/preferred", "")
+        index = self.browser_choice.findData(saved)
+        self.browser_choice.setCurrentIndex(max(0, index))
+        layout.addRow("Браузер для команд:", self.browser_choice)
+        note = QLabel("Настройка применяется к командам «открой браузер» и «открой YouTube». Явное указание браузера в команде имеет приоритет.")
+        note.setWordWrap(True)
+        layout.addRow(note)
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.accepted.connect(self.save)
+        buttons.rejected.connect(self.reject)
+        layout.addRow(buttons)
+
+    def save(self) -> None:
+        settings = QSettings("OutMonLaws", "JARVIS-PC")
+        settings.setValue("browser/preferred", self.browser_choice.currentData() or "")
+        settings.sync()
+        self.accept()
+
+
 class JarvisWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
@@ -515,6 +552,7 @@ class JarvisWindow(QMainWindow):
         self.resize(980, 790)
         self.setMinimumSize(720, 650)
         self.router = CommandRouter()
+        self.router.preferred_browser = str(QSettings('OutMonLaws', 'JARVIS-PC').value('browser/preferred', '') or '')
         self.plugin_manager = PluginManager()
         self.setAcceptDrops(True)
         self.monitor = SystemMonitor()
@@ -605,6 +643,13 @@ class JarvisWindow(QMainWindow):
             "border-radius: 9px; padding: 10px 16px; font-weight: 600; }"
         )
 
+        self.browser_settings_button = QPushButton("НАСТРОЙКИ БРАУЗЕРА")
+        self.browser_settings_button.clicked.connect(self.open_browser_settings)
+        self.browser_settings_button.setStyleSheet(
+            "QPushButton { background: #14283a; color: #bce7ff; border: 1px solid #347eae; "
+            "border-radius: 9px; padding: 10px 16px; font-weight: 600; }"
+        )
+
         self.integrations_button = QPushButton("ПОДКЛЮЧЕНИЯ: GITHUB / GMAIL / CALENDAR")
         self.integrations_button.clicked.connect(self.open_integrations)
         self.integrations_button.setStyleSheet(
@@ -640,6 +685,7 @@ class JarvisWindow(QMainWindow):
         layout.addLayout(command_row)
         layout.addWidget(self.plugins_button)
         layout.addWidget(self.integrations_button)
+        layout.addWidget(self.browser_settings_button)
         layout.addWidget(self.listener_button)
         layout.addWidget(terminal_title)
         layout.addWidget(self.terminal)
@@ -674,6 +720,16 @@ class JarvisWindow(QMainWindow):
         if paths:
             PluginsDialog(self.plugin_manager, self).install_package(paths[0])
             event.acceptProposedAction()
+
+    def open_browser_settings(self) -> None:
+        dialog = BrowserSettingsDialog(self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.router.preferred_browser = str(
+                QSettings("OutMonLaws", "JARVIS-PC").value("browser/preferred", "") or ""
+            )
+            selected = self.router.preferred_browser
+            label = browser_control.BROWSER_NAMES.get(selected, "системный браузер")
+            self.log(f"Предпочитаемый браузер: {label}.")
 
     def open_integrations(self) -> None:
         dialog = IntegrationsDialog(self)
