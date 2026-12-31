@@ -100,3 +100,6 @@ Wake-word detection currently uses Vosk's constrained Russian grammar. Detection
 quality depends on the selected Vosk model, microphone, and room acoustics.
 Cloud AI and broader plugin actions are not implemented yet. Gmail and Calendar support reading recent inbox messages and upcoming events, sending plain-text email, and creating timed calendar events. Sending and event creation always require explicit confirmation. Ping is measured in the background against Cloudflare DNS (1.1.1.1); it displays OFFLINE when the host cannot be reached.
 The installer will be created only after the application has been implemented and tested.
+
+
+Голосовой ввод подавляет распознавание во время озвучивания ответов J.A.R.V.I.S и ещё 450 мс после окончания речи, чтобы исключить акустическое эхо. Микрофонный поток остаётся открытым.
