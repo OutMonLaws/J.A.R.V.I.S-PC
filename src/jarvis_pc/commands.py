@@ -75,7 +75,7 @@ class CommandRouter:
     @staticmethod
     def _system_executable(name: str) -> str:
         """Resolve trusted Windows tools by absolute path, never via PATH/CWD."""
-        windows_root = Path(os.environ.get("SystemRoot", r"C:\\Windows"))
+        windows_root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
         return str(windows_root / "System32" / name)
 
     @staticmethod
