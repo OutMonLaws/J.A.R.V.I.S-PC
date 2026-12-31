@@ -182,5 +182,5 @@ def test_control_browser_find_text_opens_find_and_types_without_enter(monkeypatc
 
 def test_control_browser_type_text_rejects_control_chars_and_long_text(monkeypatch):
     monkeypatch.setattr(browser_control.platform, "system", lambda: "Windows")
-    assert "управляющие символы" in browser_control.control_browser("chrome", "type_text", "a\\nb")
+    assert "управляющие символы" in browser_control.control_browser("chrome", "type_text", "a\nb")
     assert "управляющие символы" in browser_control.control_browser("chrome", "type_text", "x" * 501)
