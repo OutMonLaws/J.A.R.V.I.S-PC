@@ -411,8 +411,16 @@ def run_plugin(
             raise AppContainerError("Ответ плагина превышает допустимый размер.")
         return result
     finally:
+        if process_info.hProcess:
+            # Also cover failures between CreateProcess and job assignment:
+            # never leave a suspended or partially configured process behind.
+            if job:
+                kernel32.TerminateJobObject(job, 0xDEAD)
+            else:
+                kernel32.TerminateProcess(process_info.hProcess, 0xDEAD)
+            kernel32.WaitForSingleObject(process_info.hProcess, 1000)
         if job:
-            # KILL_ON_JOB_CLOSE ensures the complete job is terminated.
+            # KILL_ON_JOB_CLOSE is a final guard for any remaining descendants.
             kernel32.CloseHandle(job)
             if job in handles_to_close:
                 handles_to_close.remove(job)
