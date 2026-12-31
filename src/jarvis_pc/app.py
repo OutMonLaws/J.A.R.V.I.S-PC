@@ -234,7 +234,15 @@ class JarvisWindow(QMainWindow):
         command_row.addWidget(self.command_input, 1)
         command_row.addWidget(self.send_button)
 
-        self.integrations_button = QPushButton("ПОДКЛЮЧЕНИЯ: GITHUB / GMAIL / CALENDAR")\n        self.integrations_button.clicked.connect(self.open_integrations)\n        self.integrations_button.setStyleSheet(\n            "QPushButton { background: #14283a; color: #bce7ff; border: 1px solid #347eae; "\n            "border-radius: 9px; padding: 10px 16px; font-weight: 600; }"\n            "QPushButton:hover { background: #204d6b; }"\n        )\n\n        self.listener_button = QPushButton("ОСТАНОВИТЬ ПРОСЛУШИВАНИЕ")
+        self.integrations_button = QPushButton("ПОДКЛЮЧЕНИЯ: GITHUB / GMAIL / CALENDAR")
+        self.integrations_button.clicked.connect(self.open_integrations)
+        self.integrations_button.setStyleSheet(
+            "QPushButton { background: #14283a; color: #bce7ff; border: 1px solid #347eae; "
+            "border-radius: 9px; padding: 10px 16px; font-weight: 600; }"
+            "QPushButton:hover { background: #204d6b; }"
+        )
+
+        self.listener_button = QPushButton("ОСТАНОВИТЬ ПРОСЛУШИВАНИЕ")
         self.listener_button.clicked.connect(self.toggle_listener)
         self.listener_button.setStyleSheet(
             "QPushButton { background: #16344a; color: #bce7ff; border: 1px solid #347eae; "
@@ -275,6 +283,10 @@ class JarvisWindow(QMainWindow):
         self.ping_worker.latency_updated.connect(self.update_ping)
         self.ping_worker.start()
         QTimer.singleShot(300, self.start_listener)
+
+    def open_integrations(self) -> None:
+        dialog = IntegrationsDialog(self)
+        dialog.exec()
 
     def update_metrics(self) -> None:
         snapshot = self.monitor.sample()
