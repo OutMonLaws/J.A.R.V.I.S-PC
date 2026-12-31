@@ -1,0 +1,171 @@
+"""Secure account connections for GitHub, Gmail, and Google Calendar.
+
+Secrets are stored in the operating system credential vault via keyring.
+Google OAuth client-secret files are selected locally and are never copied
+into the repository.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+SERVICE_NAME = "JARVIS-PC"
+GITHUB_KEY = "github-token"
+GOOGLE_KEY = "google-oauth-token"
+GOOGLE_SCOPES = [
+    "https://www.googleapis.com/auth/gmail.readonly",
+    "https://www.googleapis.com/auth/gmail.send",
+    "https://www.googleapis.com/auth/calendar.events",
+]
+
+
+class IntegrationError(RuntimeError):
+    """Raised when an account cannot be connected or accessed."""
+
+
+def _keyring():
+    try:
+        import keyring
+        return keyring
+    except ImportError as exc:
+        raise IntegrationError("Модуль защищённого хранилища не установлен.") from exc
+
+
+def _save_secret(key: str, value: str) -> None:
+    try:
+        _keyring().set_password(SERVICE_NAME, key, value)
+    except Exception as exc:
+        raise IntegrationError(f"Не удалось сохранить данные в хранилище Windows: {exc}") from exc
+
+
+def _read_secret(key: str) -> str | None:
+    try:
+        return _keyring().get_password(SERVICE_NAME, key)
+    except Exception as exc:
+        raise IntegrationError(f"Не удалось прочитать хранилище Windows: {exc}") from exc
+
+
+def disconnect(provider: str) -> None:
+    key = GITHUB_KEY if provider == "github" else GOOGLE_KEY
+    try:
+        _keyring().delete_password(SERVICE_NAME, key)
+    except Exception:
+        pass
+
+
+def is_connected(provider: str) -> bool:
+    key = GITHUB_KEY if provider == "github" else GOOGLE_KEY
+    return bool(_read_secret(key))
+
+
+def connect_github(token: str) -> str:
+    token = token.strip()
+    if not token:
+        raise IntegrationError("Токен GitHub не может быть пустым.")
+    try:
+        import requests
+        response = requests.get(
+            "https://api.github.com/user",
+            headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"},
+            timeout=12,
+        )
+        response.raise_for_status()
+        login = response.json().get("login")
+        if not login:
+            raise IntegrationError("GitHub не вернул имя пользователя.")
+    except IntegrationError:
+        raise
+    except Exception as exc:
+        raise IntegrationError(f"Не удалось проверить GitHub: {exc}") from exc
+    _save_secret(GITHUB_KEY, token)
+    return str(login)
+
+
+def connect_google(client_file: str) -> str:
+    path = Path(client_file)
+    if not path.is_file():
+        raise IntegrationError("Файл OAuth client credentials не найден.")
+    try:
+        from google_auth_oauthlib.flow import InstalledAppFlow
+        flow = InstalledAppFlow.from_client_secrets_file(str(path), GOOGLE_SCOPES)
+        credentials = flow.run_local_server(
+            host="127.0.0.1", port=0, open_browser=True, access_type="offline",
+            prompt="consent",
+        )
+        payload = credentials.to_json()
+        _save_secret(GOOGLE_KEY, payload)
+        from googleapiclient.discovery import build
+        gmail = build("gmail", "v1", credentials=credentials, cache_discovery=False)
+        profile = gmail.users().getProfile(userId="me").execute()
+        return str(profile.get("emailAddress", "Google аккаунт подключён"))
+    except IntegrationError:
+        raise
+    except Exception as exc:
+        raise IntegrationError(f"Ошибка авторизации Google: {exc}") from exc
+
+
+def google_credentials() -> Any:
+    raw = _read_secret(GOOGLE_KEY)
+    if not raw:
+        raise IntegrationError("Сначала подключите Google аккаунт в настройках.")
+    try:
+        from google.oauth2.credentials import Credentials
+        credentials = Credentials.from_authorized_user_info(json.loads(raw), GOOGLE_SCOPES)
+        if credentials.expired and credentials.refresh_token:
+            from google.auth.transport.requests import Request
+            credentials.refresh(Request())
+            _save_secret(GOOGLE_KEY, credentials.to_json())
+        return credentials
+    except Exception as exc:
+        raise IntegrationError(f"Не удалось обновить Google авторизацию: {exc}") from exc
+
+
+def list_recent_emails(max_results: int = 5) -> list[dict[str, str]]:
+    try:
+        from googleapiclient.discovery import build
+        service = build("gmail", "v1", credentials=google_credentials(), cache_discovery=False)
+        result = service.users().messages().list(userId="me", maxResults=max_results).execute()
+        items = []
+        for message in result.get("messages", []):
+            details = service.users().messages().get(
+                userId="me", id=message["id"], format="metadata",
+                metadataHeaders=["From", "Subject", "Date"],
+            ).execute()
+            headers = {h["name"].lower(): h["value"] for h in details.get("payload", {}).get("headers", [])}
+            items.append({
+                "id": message["id"],
+                "from": headers.get("from", ""),
+                "subject": headers.get("subject", "(без темы)"),
+                "date": headers.get("date", ""),
+            })
+        return items
+    except IntegrationError:
+        raise
+    except Exception as exc:
+        raise IntegrationError(f"Не удалось прочитать Gmail: {exc}") from exc
+
+
+def list_upcoming_events(max_results: int = 10) -> list[dict[str, str]]:
+    try:
+        from datetime import datetime, timezone
+        from googleapiclient.discovery import build
+        service = build("calendar", "v3", credentials=google_credentials(), cache_discovery=False)
+        now = datetime.now(timezone.utc).isoformat()
+        result = service.events().list(
+            calendarId="primary", timeMin=now, maxResults=max_results,
+            singleEvents=True, orderBy="startTime",
+        ).execute()
+        events = []
+        for event in result.get("items", []):
+            start = event.get("start", {}).get("dateTime", event.get("start", {}).get("date", ""))
+            events.append({
+                "id": event.get("id", ""),
+                "summary": event.get("summary", "(без названия)"),
+                "start": start,
+            })
+        return events
+    except IntegrationError:
+        raise
+    except Exception as exc:
+        raise IntegrationError(f"Не удалось прочитать календарь: {exc}") from exc
