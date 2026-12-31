@@ -11,6 +11,7 @@ A modular offline-first desktop assistant for Windows 11.
 - Background network latency (ping) monitoring with an offline indicator.
 - Timestamped event log.
 - Continuous offline wake-word detection and command recognition using Vosk.
+- A voice command window automatically returns to wake-word standby after 12 seconds of silence; active partial speech extends the window.
 - WebRTC acoustic echo cancellation (AEC) using synchronized Windows WASAPI speaker-loopback and microphone capture.
 - Local text-to-speech using pyttsx3 and the installed Windows voice.
 - Account connection settings for GitHub, Gmail, and Google Calendar.
