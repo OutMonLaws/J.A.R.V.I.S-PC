@@ -51,12 +51,15 @@ def listen_continuously(stop_event: threading.Event) -> Iterator[tuple[str, str]
                 continue
 
             if not awaiting_command:
-                if wake_recognizer.AcceptWaveform(data):
+                partial = json.loads(wake_recognizer.PartialResult()).get("partial", "").lower()
+                complete = wake_recognizer.AcceptWaveform(data)
+                heard = ""
+                if complete:
                     heard = json.loads(wake_recognizer.Result()).get("text", "").lower()
-                    if "джарвис" in heard:
-                        awaiting_command = True
-                        command_recognizer = KaldiRecognizer(model, SAMPLE_RATE)
-                        yield ("wake", "Слушаю команду.")
+                if "джарвис" in partial or "джарвис" in heard:
+                    awaiting_command = True
+                    command_recognizer = KaldiRecognizer(model, SAMPLE_RATE)
+                    yield ("wake", "Слушаю команду.")
                 continue
 
             if command_recognizer is not None and command_recognizer.AcceptWaveform(data):
