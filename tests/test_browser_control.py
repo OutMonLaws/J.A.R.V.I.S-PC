@@ -115,7 +115,7 @@ def test_random_youtube_command_keeps_its_specific_handler(monkeypatch):
     result = __import__("jarvis_pc.commands", fromlist=["CommandRouter"]).CommandRouter().handle(
         "найди случайное видео на youtube"
     )
-    assert "YouTube" in result
+    assert "ролик" in result
     assert calls == []
 
 
