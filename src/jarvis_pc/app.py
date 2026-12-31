@@ -585,25 +585,36 @@ class JarvisWindow(QMainWindow):
         if self.integration_worker is not None and self.integration_worker.isRunning():
             QMessageBox.information(self, "J.A.R.V.I.S", "Дождитесь завершения предыдущего запроса.")
             return
+        try:
+            google_connected = integrations.is_connected("google")
+        except integrations.IntegrationError as exc:
+            QMessageBox.critical(self, "Google", str(exc))
+            return
+        if not google_connected:
+            QMessageBox.warning(self, "Google", "Сначала подключите Gmail и Calendar в настройках.")
+            return
+
         if action == "compose_mail":
-            if not integrations.is_connected("google"):
-                QMessageBox.warning(self, "Gmail", "Сначала подключите Gmail в настройках.")
-                return
             dialog = EmailComposerDialog(self)
             if dialog.exec() != QDialog.DialogCode.Accepted:
                 self.log("Создание письма отменено.")
                 return
             payload = dialog.payload()
-            if not payload["recipient"] or "@" not in payload["recipient"] or not payload["subject"] or not payload["body"]:
-                QMessageBox.warning(self, "Gmail", "Заполните корректного получателя, тему и текст письма.")
+            if (
+                not payload["recipient"] or "@" not in payload["recipient"]
+                or not payload["subject"] or not payload["body"]
+            ):
+                QMessageBox.warning(
+                    self, "Gmail", "Заполните корректного получателя, тему и текст письма."
+                )
                 return
             preview = (
-                f"Получатель: {payload['recipient']}\\n"
-                f"Тема: {payload['subject']}\\n\\n{payload['body']}"
+                f"Получатель: {payload['recipient']}\n"
+                f"Тема: {payload['subject']}\n\n{payload['body']}"
             )
             answer = QMessageBox.question(
                 self, "Подтвердите отправку",
-                "J.A.R.V.I.S отправит это письмо через Gmail:\\n\\n" + preview,
+                "J.A.R.V.I.S отправит это письмо через Gmail:\n\n" + preview,
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No,
             )
@@ -612,9 +623,6 @@ class JarvisWindow(QMainWindow):
                 return
             worker_action = "send_mail"
         else:
-            if not integrations.is_connected("google"):
-                QMessageBox.warning(self, "Google Calendar", "Сначала подключите Google в настройках.")
-                return
             dialog = CalendarEventDialog(self)
             if dialog.exec() != QDialog.DialogCode.Accepted:
                 self.log("Создание события отменено.")
@@ -624,13 +632,13 @@ class JarvisWindow(QMainWindow):
                 QMessageBox.warning(self, "Google Calendar", "Укажите название и корректный интервал времени.")
                 return
             preview = (
-                f"Событие: {payload['summary']}\\n"
-                f"Начало: {payload['start']}\\nОкончание: {payload['end']}\\n"
+                f"Событие: {payload['summary']}\n"
+                f"Начало: {payload['start']}\nОкончание: {payload['end']}\n"
                 f"Описание: {payload['description'] or '—'}"
             )
             answer = QMessageBox.question(
                 self, "Подтвердите создание события",
-                "J.A.R.V.I.S добавит это событие в основной календарь:\\n\\n" + preview,
+                "J.A.R.V.I.S добавит это событие в основной календарь:\n\n" + preview,
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No,
             )
