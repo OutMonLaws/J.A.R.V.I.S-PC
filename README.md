@@ -15,6 +15,7 @@ A modular offline-first desktop assistant for Windows 11.
 - WebRTC acoustic echo cancellation (AEC) using synchronized Windows WASAPI speaker-loopback and microphone capture.
 - Local text-to-speech using pyttsx3 and the installed Windows voice.
 - Account connection settings for GitHub, Gmail, and Google Calendar.
+- Installable .jarvisplugin packages with file-picker and drag-and-drop installation, command routing, and plugin removal.
 - GitHub token validation and repository listing; Google OAuth sign-in with recent Gmail message and upcoming Calendar event views. Credentials are stored in the Windows credential vault.
 
 ## Voice setup
@@ -84,6 +85,53 @@ not copied into the repository. Never commit tokens, OAuth client files, or
 credentials to GitHub. Google OAuth may require adding the account as a test
 user while the consent screen is in testing mode.
 
+## Installable plugins
+
+J.A.R.V.I.S supports standalone `.jarvisplugin` files. To install one, open
+**УПРАВЛЕНИЕ ПЛАГИНАМИ** and select the file, or drag the file onto the main
+J.A.R.V.I.S window. Confirm the security prompt. Installed plugins are loaded
+automatically on the next launch and can be removed from the same plugin screen.
+
+A package is a ZIP archive renamed to `.jarvisplugin`. Version 1 accepts exactly
+two files at its root:
+
+```text
+manifest.json
+plugin.py
+```
+
+Example `manifest.json`:
+
+```json
+{
+  "id": "hello_world",
+  "name": "Hello World",
+  "version": "1.0.0",
+  "description": "Example voice command",
+  "entrypoint": "plugin.py",
+  "commands": ["скажи привет"],
+  "permissions": []
+}
+```
+
+Example `plugin.py`:
+
+```python
+def handle(command: str) -> str:
+    return "Привет, сэр."
+```
+
+The `commands` list contains exact phrases routed to the plugin. The
+`handle(command)` function must return a text response. Plugins are installed
+under the current user's J.A.R.V.I.S data directory and loaded locally; no
+internet connection is required. Version 1 does not install dependencies or
+support nested package files.
+
+**Security:** Python plugins are executable code and run with the same Windows
+user permissions as J.A.R.V.I.S. The manifest's `permissions` field is
+informational in this first version, not an operating-system sandbox. Only
+install plugins from sources you trust. Review the source before confirming.
+A plugin failure is reported without terminating the assistant.
 ## Design principles
 
 - **Offline-first:** local commands, monitoring, and configured voice processing work without internet.
@@ -107,7 +155,7 @@ python -m jarvis_pc
 
 Wake-word detection currently uses Vosk's constrained Russian grammar. Detection
 quality depends on the selected Vosk model, microphone, and room acoustics.
-Cloud AI and broader plugin actions are not implemented yet. Gmail and Calendar support reading recent inbox messages and upcoming events, sending plain-text email, and creating timed calendar events. Sending and event creation always require explicit confirmation. Ping is measured in the background against Cloudflare DNS (1.1.1.1); it displays OFFLINE when the host cannot be reached.
+Cloud AI and a curated plugin marketplace are not implemented yet. Gmail and Calendar support reading recent inbox messages and upcoming events, sending plain-text email, and creating timed calendar events. Sending and event creation always require explicit confirmation. Ping is measured in the background against Cloudflare DNS (1.1.1.1); it displays OFFLINE when the host cannot be reached.
 The installer will be created only after the application has been implemented and tested.
 
 
