@@ -80,6 +80,74 @@ class PingWorker(QThread):
         self.stop_event.set()
 
 
+class IntegrationsDialog(QMessageBox):
+    """Compact account connection interface."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Подключения J.A.R.V.I.S")
+        self.setIcon(QMessageBox.Icon.Information)
+        self.setText("Внешние аккаунты")
+        self.setInformativeText(
+            "GitHub подключается через Personal Access Token. Gmail и Google Calendar "
+            "используют единый безопасный вход Google OAuth."
+        )
+        self.setStandardButtons(QMessageBox.StandardButton.Close)
+        self.setDetailedText(
+            "GitHub: создайте Fine-grained Personal Access Token на github.com/settings/personal-access-tokens. "
+            "Выдавайте только нужные права.\n\n"
+            "Google: в Google Cloud Console включите Gmail API и Google Calendar API, "
+            "настройте OAuth consent screen и создайте OAuth Client ID типа Desktop app. "
+            "Скачайте JSON-файл клиента. J.A.R.V.I.S откроет окно входа Google.\n\n"
+            "Токены хранятся в хранилище учётных данных Windows, а не в репозитории."
+        )
+        self.github_button = self.addButton("Подключить GitHub", QMessageBox.ButtonRole.ActionRole)
+        self.google_button = self.addButton("Подключить Gmail + Calendar", QMessageBox.ButtonRole.ActionRole)
+        self.disconnect_github_button = self.addButton("Отключить GitHub", QMessageBox.ButtonRole.DestructiveRole)
+        self.disconnect_google_button = self.addButton("Отключить Google", QMessageBox.ButtonRole.DestructiveRole)
+        self.github_button.clicked.connect(self.connect_github)
+        self.google_button.clicked.connect(self.connect_google)
+        self.disconnect_github_button.clicked.connect(lambda: self.disconnect_provider("github"))
+        self.disconnect_google_button.clicked.connect(lambda: self.disconnect_provider("google"))
+        self.refresh_status()
+
+    def refresh_status(self) -> None:
+        github = "подключён" if integrations.is_connected("github") else "не подключён"
+        google = "подключён" if integrations.is_connected("google") else "не подключён"
+        self.setText(f"GitHub: {github}\nGmail + Calendar: {google}")
+
+    def connect_github(self) -> None:
+        token, accepted = QInputDialog.getText(
+            self, "GitHub", "Вставьте Personal Access Token:",
+            QLineEdit.EchoMode.Password,
+        )
+        if not accepted or not token.strip():
+            return
+        try:
+            login = integrations.connect_github(token)
+            QMessageBox.information(self, "GitHub", f"Аккаунт @{login} успешно подключён.")
+        except integrations.IntegrationError as exc:
+            QMessageBox.critical(self, "Ошибка GitHub", str(exc))
+        self.refresh_status()
+
+    def connect_google(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Выберите OAuth client JSON", "", "JSON files (*.json)"
+        )
+        if not path:
+            return
+        try:
+            account = integrations.connect_google(path)
+            QMessageBox.information(self, "Google", f"Аккаунт {account} успешно подключён.")
+        except integrations.IntegrationError as exc:
+            QMessageBox.critical(self, "Ошибка Google", str(exc))
+        self.refresh_status()
+
+    def disconnect_provider(self, provider: str) -> None:
+        integrations.disconnect(provider)
+        self.refresh_status()
+
+
 class JarvisWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
@@ -165,7 +233,7 @@ class JarvisWindow(QMainWindow):
         command_row.addWidget(self.command_input, 1)
         command_row.addWidget(self.send_button)
 
-        self.listener_button = QPushButton("ОСТАНОВИТЬ ПРОСЛУШИВАНИЕ")
+        self.integrations_button = QPushButton("ПОДКЛЮЧЕНИЯ: GITHUB / GMAIL / CALENDAR")\n        self.integrations_button.clicked.connect(self.open_integrations)\n        self.integrations_button.setStyleSheet(\n            "QPushButton { background: #14283a; color: #bce7ff; border: 1px solid #347eae; "\n            "border-radius: 9px; padding: 10px 16px; font-weight: 600; }"\n            "QPushButton:hover { background: #204d6b; }"\n        )\n\n        self.listener_button = QPushButton("ОСТАНОВИТЬ ПРОСЛУШИВАНИЕ")
         self.listener_button.clicked.connect(self.toggle_listener)
         self.listener_button.setStyleSheet(
             "QPushButton { background: #16344a; color: #bce7ff; border: 1px solid #347eae; "
