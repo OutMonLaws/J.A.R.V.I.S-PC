@@ -18,3 +18,13 @@ def test_voice_github_phrases_map_to_github() -> None:
 
 def test_unrecognized_phrase_is_not_an_integration_action() -> None:
     assert integration_action_for("удали файлы") is None
+
+
+def test_voice_write_commands_open_composers() -> None:
+    assert integration_action_for("отправить письмо") == "compose_mail"
+    assert integration_action_for("создать событие") == "compose_event"
+
+
+def test_voice_write_commands_accept_common_variants() -> None:
+    assert integration_action_for("напиши письмо") == "compose_mail"
+    assert integration_action_for("добавить событие") == "compose_event"
