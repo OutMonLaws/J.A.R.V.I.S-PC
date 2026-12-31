@@ -94,8 +94,7 @@ class CommandRouter:
         if not isinstance(command, str) or len(command) > 2_000:
             return "Цепочка слишком длинная или имеет неверный формат."
         parts = [part.strip(" .") for part in re.split(
-            r"\\s*(?:,\\s*затем\\s+|\\s+затем\\s+|\\s+потом\\s+|"
-            r"\\s+после этого\\s+|\\s+и\\s+)\\s*",
+            r"\s*(?:,\s*|\s+затем\s+|\s+потом\s+|\s+после этого\s+|\s+и\s+)\s*",
             command,
             flags=re.IGNORECASE,
         ) if part.strip(" .")]
@@ -107,13 +106,13 @@ class CommandRouter:
         results: list[str] = []
         for index, part in enumerate(parts, start=1):
             result = self.handle(part)
-            if result.startswith("Неизвестная команда") or result.startswith("Не удалось") or result.startswith("Эта команда доступна"):
+            if result.startswith(("Неизвестная команда", "Не удалось", "Эта команда доступна")):
                 return (
                     f"Цепочка остановлена на шаге {index} из {len(parts)}: «{part}». "
                     f"{result} Уже выполнено: {index - 1} шаг(а/ов)."
                 )
             results.append(f"{index}. {result}")
-        return "Цепочка выполнена по порядку:\\n" + "\\n".join(results)
+        return "Цепочка выполнена по порядку:\n" + "\n".join(results)
 
     @staticmethod
     def _system_executable(name: str) -> str:
