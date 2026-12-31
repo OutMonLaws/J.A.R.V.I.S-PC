@@ -579,7 +579,9 @@ class JarvisWindow(QMainWindow):
             self.start_listener()
 
     def on_listener_event(self, event: str, value: str) -> None:
-        if event == "wake":
+        if event == "aec_ready":
+            self.log(value)
+        elif event == "wake":
             self.status.setText("JARVIS ACTIVE  •  LISTENING FOR COMMAND")
             self.log("Ключевое слово обнаружено. Слушаю команду.")
             self.speech.speak("Слушаю, сэр.")
