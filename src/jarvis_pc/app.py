@@ -124,7 +124,7 @@ class IntegrationsDialog(QMessageBox):
             google = "подключён" if integrations.is_connected("google") else "не подключён"
             self.setText(f"GitHub: {github}\nGmail + Calendar: {google}")
         except integrations.IntegrationError:
-            self.setText("Модули подключений не установлены. Выполните pip install -e ".[integrations]".")
+            self.setText('Модули подключений не установлены. Выполните pip install -e ".[integrations]".')
 
     def connect_github(self) -> None:
         token, accepted = QInputDialog.getText(
