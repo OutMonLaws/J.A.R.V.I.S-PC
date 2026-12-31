@@ -256,3 +256,67 @@ def test_listener_does_not_retry_after_user_stops_it(monkeypatch, tmp_path) -> N
     with pytest.raises(StopIteration):
         next(listener)
     assert len(attempts) == 1
+
+
+
+def test_listener_ignores_audio_during_tts_playback(monkeypatch, tmp_path) -> None:
+    import sys
+    import threading
+    import types
+
+    from jarvis_pc import speech
+
+    model_dir = tmp_path / "vosk-model"
+    model_dir.mkdir()
+    monkeypatch.setenv("JARVIS_VOSK_MODEL", str(model_dir))
+    stop_event = threading.Event()
+    speaking_event = threading.Event()
+    speaking_event.set()
+    recognizer_calls = []
+
+    class FakeModel:
+        def __init__(self, path):
+            self.path = path
+
+    class FakeRecognizer:
+        def __init__(self, *args):
+            pass
+
+        def PartialResult(self):
+            return '{"partial": "джарвис"}'
+
+        def AcceptWaveform(self, data):
+            recognizer_calls.append("accepted")
+            return False
+
+        def Result(self):
+            return '{"text": "джарвис"}'
+
+    class FakeStream:
+        def __enter__(self):
+            self.reads = 0
+            return self
+
+        def __exit__(self, exc_type, exc, traceback):
+            return False
+
+        def read(self, block_size):
+            self.reads += 1
+            if self.reads == 1:
+                speaking_event.clear()
+            elif self.reads == 3:
+                stop_event.set()
+            return (b"\\x00" * block_size * 2, False)
+
+    sounddevice = types.ModuleType("sounddevice")
+    sounddevice.RawInputStream = lambda **kwargs: FakeStream()
+    vosk = types.ModuleType("vosk")
+    vosk.Model = FakeModel
+    vosk.KaldiRecognizer = FakeRecognizer
+    monkeypatch.setitem(sys.modules, "sounddevice", sounddevice)
+    monkeypatch.setitem(sys.modules, "vosk", vosk)
+
+    listener = speech.listen_continuously(stop_event, speaking_event)
+    with pytest.raises(StopIteration):
+        next(listener)
+    assert recognizer_calls == []
