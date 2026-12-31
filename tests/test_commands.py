@@ -25,3 +25,11 @@ def test_unknown_command_is_rejected() -> None:
 def test_whitespace_is_normalized() -> None:
     result = CommandRouter().handle("  СКОЛЬКО   ВРЕМЕНИ  ")
     assert "Локальное время:" in result
+
+
+def test_system_executable_uses_absolute_windows_system_directory(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("SystemRoot", str(tmp_path))
+
+    executable = CommandRouter._system_executable("PING.EXE")
+
+    assert executable == str(tmp_path / "System32" / "PING.EXE")
