@@ -43,10 +43,45 @@ WAIT_OBJECT_0 = 0
 WAIT_TIMEOUT = 258
 INFINITE = 0xFFFFFFFF
 ERROR_ALREADY_EXISTS_HR = 0x800700B7
+UOI_FLAGS = 1
+WSF_VISIBLE = 0x0001
 
 
 class AppContainerError(RuntimeError):
     """Raised when a required sandbox control cannot be established."""
+
+
+class USEROBJECTFLAGS(ctypes.Structure):
+    _fields_ = [
+        ("fInherit", wintypes.BOOL),
+        ("fReserved", wintypes.BOOL),
+        ("dwFlags", wintypes.DWORD),
+    ]
+
+
+def is_interactive_session() -> bool:
+    """Return true only when the current process has a visible window station."""
+    if sys.platform != "win32":
+        return False
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    user32.GetProcessWindowStation.argtypes = []
+    user32.GetProcessWindowStation.restype = wintypes.HANDLE
+    user32.GetUserObjectInformationW.argtypes = [
+        wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p,
+        wintypes.DWORD, ctypes.POINTER(wintypes.DWORD),
+    ]
+    user32.GetUserObjectInformationW.restype = wintypes.BOOL
+    station = user32.GetProcessWindowStation()
+    if not station:
+        return False
+    flags = USEROBJECTFLAGS()
+    needed = wintypes.DWORD()
+    if not user32.GetUserObjectInformationW(
+        station, UOI_FLAGS, ctypes.byref(flags),
+        ctypes.sizeof(flags), ctypes.byref(needed)
+    ):
+        return False
+    return bool(flags.dwFlags & WSF_VISIBLE)
 
 
 class SECURITY_CAPABILITIES(ctypes.Structure):
@@ -324,6 +359,11 @@ def run_plugin(
     """Run one plugin handler inside a no-capability AppContainer or raise."""
     if sys.platform != "win32":
         raise AppContainerError("Запуск плагинов разрешён только в Windows AppContainer.")
+    if not is_interactive_session():
+        raise AppContainerError(
+            "Запуск плагинов заблокирован: требуется интерактивный рабочий стол Windows. "
+            "В фоновых сеансах Windows AppContainer не может безопасно инициализировать USER32."
+        )
     if not plugin_id or len(plugin_id) > 40 or not plugin_id.replace("_", "").replace("-", "").isalnum():
         raise AppContainerError("Некорректный ID плагина.")
     plugin_dir = Path(plugin_dir).resolve(strict=True)
