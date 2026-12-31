@@ -1,4 +1,4 @@
-"""Main desktop window for J.A.R.V.I.S-PC."""
+"""Main desktop window for J.A.R.V.I.S."""
 from __future__ import annotations
 
 import os
@@ -545,7 +545,7 @@ class BrowserSettingsDialog(QDialog):
 class JarvisWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle("J.A.R.V.I.S-PC")
+        self.setWindowTitle("J.A.R.V.I.S")
         icon_path = Path(__file__).resolve().parent / "assets" / "jarvis-pc.ico"
         if icon_path.is_file():
             self.setWindowIcon(QIcon(str(icon_path)))
@@ -1017,7 +1017,7 @@ class JarvisWindow(QMainWindow):
 
 def main() -> None:
     app = QApplication(sys.argv)
-    app.setApplicationName("J.A.R.V.I.S-PC")
+    app.setApplicationName("J.A.R.V.I.S")
     window = JarvisWindow()
     window.show()
     sys.exit(app.exec())
