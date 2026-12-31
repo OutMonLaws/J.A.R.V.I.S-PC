@@ -1,12 +1,9 @@
-"""Windows AppContainer launcher for untrusted J.A.R.V.I.S plugins.
+"""Fail-closed Windows AppContainer launcher for untrusted J.A.R.V.I.S plugins.
 
-The launcher is deliberately fail-closed. It creates a per-plugin AppContainer
-with no capabilities, denies child-process creation, assigns the process to a
-kill-on-close Job Object, and grants the container access only to the Python
-runtime, this package's runner, the selected plugin and one private IPC folder.
-
-This backend must pass the Windows negative security tests before PluginManager
-is allowed to use it.
+Each plugin receives a distinct AppContainer SID with no capabilities, a
+child-process restriction, bounded Job Object limits, and narrowly granted
+read/write access. A live negative-capability probe must pass before any
+third-party plugin is executed. Non-interactive Windows sessions are rejected.
 """
 from __future__ import annotations
 
