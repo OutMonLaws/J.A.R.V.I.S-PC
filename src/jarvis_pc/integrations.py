@@ -125,7 +125,9 @@ def list_recent_emails(max_results: int = 5) -> list[dict[str, str]]:
     try:
         from googleapiclient.discovery import build
         service = build("gmail", "v1", credentials=google_credentials(), cache_discovery=False)
-        result = service.users().messages().list(userId="me", maxResults=max_results).execute()
+        result = service.users().messages().list(
+            userId="me", maxResults=max_results, q="in:inbox"
+        ).execute()
         items = []
         for message in result.get("messages", []):
             details = service.users().messages().get(
