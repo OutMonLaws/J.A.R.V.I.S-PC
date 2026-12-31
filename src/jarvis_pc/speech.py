@@ -82,10 +82,11 @@ def _listen_with_aec(model, stop_event: threading.Event) -> Iterator[tuple[str, 
         )
         try:
             capture.start()
-            yield ("aec_ready", "WebRTC AEC: синхронизированный захват микрофона и динамиков активен.")
+            yield ("aec_starting", "WebRTC AEC запущен. Проверяю синхронизацию аудиопотоков.")
             wake_recognizer = None
             command_recognizer = None
             awaiting_command = False
+            readiness_reported = False
             while not stop_event.is_set():
                 capture.raise_if_failed()
                 try:
@@ -94,6 +95,15 @@ def _listen_with_aec(model, stop_event: threading.Event) -> Iterator[tuple[str, 
                     continue
                 if not frame.microphone_present:
                     continue
+                state = getattr(frame, "state", None)
+                if state is not None and state.echo_path_ready and not readiness_reported:
+                    readiness_reported = True
+                    suppression = state.echo_suppression_db
+                    detail = (
+                        f" Подавление эха: {suppression:.1f} дБ."
+                        if suppression is not None else ""
+                    )
+                    yield ("aec_ready", "AEC подтвердил готовность эхоканала." + detail)
                 audio = _float_samples_to_pcm16(frame.microphone_clean)
                 if not awaiting_command:
                     if wake_recognizer is None:
