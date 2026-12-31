@@ -119,9 +119,12 @@ class IntegrationsDialog(QMessageBox):
         self.refresh_status()
 
     def refresh_status(self) -> None:
-        github = "подключён" if integrations.is_connected("github") else "не подключён"
-        google = "подключён" if integrations.is_connected("google") else "не подключён"
-        self.setText(f"GitHub: {github}\nGmail + Calendar: {google}")
+        try:
+            github = "подключён" if integrations.is_connected("github") else "не подключён"
+            google = "подключён" if integrations.is_connected("google") else "не подключён"
+            self.setText(f"GitHub: {github}\nGmail + Calendar: {google}")
+        except integrations.IntegrationError:
+            self.setText("Модули подключений не установлены. Выполните pip install -e ".[integrations]".")
 
     def connect_github(self) -> None:
         token, accepted = QInputDialog.getText(
