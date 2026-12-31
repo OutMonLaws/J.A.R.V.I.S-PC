@@ -127,6 +127,11 @@ under the current user's J.A.R.V.I.S data directory and loaded locally; no
 internet connection is required. Version 1 does not install dependencies or
 support nested package files.
 
+Each package is limited to 2 MB per file and 3 MB total when unpacked. Duplicate
+archive entries, duplicate command phrases, and commands already owned by
+J.A.R.V.I.S or another installed plugin are rejected. This prevents a plugin
+from shadowing built-in commands such as «помощь», «время», or mail/calendar actions.
+
 **Security:** Python plugins are executable code and run with the same Windows
 user permissions as J.A.R.V.I.S. The manifest's `permissions` field is
 informational in this first version, not an operating-system sandbox. Only
