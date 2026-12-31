@@ -11,6 +11,7 @@ A modular offline-first desktop assistant for Windows 11.
 - Background network latency (ping) monitoring with an offline indicator.
 - Timestamped event log.
 - Continuous offline wake-word detection and command recognition using Vosk.
+- WebRTC acoustic echo cancellation (AEC) using synchronized Windows WASAPI speaker-loopback and microphone capture.
 - Local text-to-speech using pyttsx3 and the installed Windows voice.
 - Account connection settings for GitHub, Gmail, and Google Calendar.
 - GitHub token validation and repository listing; Google OAuth sign-in with recent Gmail message and upcoming Calendar event views. Credentials are stored in the Windows credential vault.
@@ -34,13 +35,18 @@ it switches to full local Russian speech recognition for the next command, then
 returns to wake-word mode. The **ОСТАНОВИТЬ ПРОСЛУШИВАНИЕ** button closes the
 microphone; it can be restarted from the same button.
 
-Audio recognition is local; no microphone audio is sent to a cloud service.
-If the microphone is temporarily disconnected or its audio stream fails, the
-listener reports the problem in the status log and retries opening the device
-after a short delay. Stopping listening or closing the app cancels reconnection.
-Continuous listening uses more power than push-to-talk and requires the app to
-remain running. Windows microphone privacy permissions must allow desktop apps
-to access the microphone.
+Audio recognition and echo cancellation are local; no microphone audio is sent to a cloud service.
+The voice extra installs Echoff/WebRTC AEC, which synchronizes the Windows
+speaker loopback reference with microphone capture and removes J.A.R.V.I.S
+playback from the recognition signal while keeping the microphone live. If
+Echoff is unavailable, the listener falls back to the basic mode that suppresses
+recognition during TTS playback. If an audio stream fails, the listener reports
+the problem and retries after a short delay. Stopping listening or closing the
+app cancels reconnection. AEC performance depends on the selected devices,
+speaker volume, room acoustics, and correct loopback capture; verify it on the
+target PC before relying on barge-in. Continuous listening uses more power than
+push-to-talk and requires the app to remain running. Windows microphone privacy
+permissions must allow desktop apps to access the microphone.
 
 
 ## Account integrations
