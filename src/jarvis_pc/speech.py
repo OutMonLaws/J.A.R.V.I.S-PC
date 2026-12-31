@@ -141,7 +141,7 @@ def listen_continuously(
     stop_event: threading.Event,
     speaking_event: threading.Event | None = None,
 ) -> Iterator[tuple[str, str]]:
-    """Yield voice events while suppressing J.A.R.V.I.S's own TTS playback."""
+    """Yield voice events, preferring WebRTC AEC and falling back to TTS gating."""
     try:
         import sounddevice as sd
         from vosk import KaldiRecognizer, Model
