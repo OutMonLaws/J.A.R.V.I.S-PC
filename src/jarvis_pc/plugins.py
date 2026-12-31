@@ -16,7 +16,11 @@ from pathlib import Path
 from typing import Any
 
 from .appcontainer import AppContainerError, run_plugin
-from .appcontainer_profiles import AppContainerProfileError, delete_plugin_profile
+from .appcontainer_profiles import (
+    AppContainerProfileError,
+    cleanup_stale_plugin_acl,
+    delete_plugin_profile,
+)
 
 MAX_PACKAGE_BYTES = 2 * 1024 * 1024
 MAX_ARCHIVE_BYTES = 3 * 1024 * 1024
@@ -196,6 +200,10 @@ class PluginManager:
                 self._validate_manifest(manifest)
                 if manifest["id"] != folder.name:
                     raise PluginError("ID плагина не совпадает с именем каталога.")
+                # A previous process may have crashed after granting temporary
+                # ACLs. Revoke this SID's exact grants before making the plugin
+                # available to the command router.
+                cleanup_stale_plugin_acl(folder.name, folder)
                 self._validate_command_collisions(manifest)
                 if source_path.stat().st_size > MAX_PACKAGE_BYTES:
                     raise PluginError("Файл плагина превышает допустимый размер 2 МБ.")
