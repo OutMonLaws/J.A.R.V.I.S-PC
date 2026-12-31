@@ -1,19 +1,14 @@
 """Installable J.A.R.V.I.S plugin packages (.jarvisplugin).
 
-Plugin handlers execute in a short-lived child process. This contains crashes and
-keeps plugin imports out of the GUI process, but it is NOT a security sandbox:
-the child still runs as the current Windows user.
+Plugin execution is disabled until a verified Windows AppContainer backend exists.
+Package validation and installation remain enabled.
 """
 from __future__ import annotations
 
 import json
-import os
 import re
 import shutil
-import signal
-import subprocess
 import sys
-import threading
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -47,53 +42,12 @@ class PluginError(ValueError):
 
 
 
-def _kill_process_tree(process: subprocess.Popen[bytes]) -> None:
-    """Terminate a plugin runner and its descendants where the OS supports it."""
-    # The runner may have exited while descendants remain in its process group.
-    try:
-        if os.name == "nt":
-            system_root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
-            taskkill = system_root / "System32" / "taskkill.exe"
-            if taskkill.is_file():
-                subprocess.run(
-                    [str(taskkill), "/PID", str(process.pid), "/T", "/F"],
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    timeout=2,
-                    check=False,
-                    shell=False,
-                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                )
-            else:
-                process.kill()
-        else:
-            os.killpg(process.pid, signal.SIGKILL)
-    except (OSError, subprocess.SubprocessError):
-        try:
-            process.kill()
-        except OSError:
-            pass
-    if process.poll() is None:
-        try:
-            process.wait(timeout=2)
-        except subprocess.TimeoutExpired:
-            try:
-                process.kill()
-            except OSError:
-                pass
-            process.wait()
-
-
 def _normalize_command(command: str) -> str:
     return " ".join(command.casefold().replace("ё", "е").strip().split())
 
 
 class PluginManager:
-    """Validate plugin packages and execute each handler in a child process.
-
-    Child processes are not sandboxed and retain the current user's OS access.
-    """
+    """Validate and install plugin packages; execution fails closed without AppContainer."""
 
     def __init__(self, plugin_dir: Path | None = None) -> None:
         if plugin_dir is None:
