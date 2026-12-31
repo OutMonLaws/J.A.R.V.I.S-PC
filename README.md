@@ -165,21 +165,30 @@ published vulnerability advisories.
 
 The first supported browsers are Google Chrome, Yandex Browser, and DuckDuckGo
 Browser. J.A.R.V.I.S resolves installed executables through Windows App Paths
-registry entries and known per-user/system installation locations. It launches
-the selected executable with an argument list (never through a shell) and
-accepts only HTTP(S) destinations for browser navigation.
+registry entries and known per-user/system installation locations. The selected
+browser preference is used for navigation and supported window controls.
 
-Supported examples:
+Voice commands include:
 
 - «открой Chrome», «открой Яндекс», «открой DuckDuckGo»
-- «открой YouTube в Chrome»
-- «какие браузеры установлены»
+- «открой сайт example.com» or «открой https://example.com»
+- «найди в интернете ...», «поищи в интернете ...», «загугли ...»
+- «назад», «вперёд», «обнови страницу»
+- «новая вкладка», «закрой вкладку», «следующая вкладка», «предыдущая вкладка»
+- «найди на странице», «прокрути вниз», «прокрути вверх»
+- «в начало страницы», «в конец страницы»
 
-Browser detection depends on the executable being discoverable. Microsoft
-Store/MSIX installations of DuckDuckGo may not expose a conventional executable
-path and can therefore be reported as not found; broader package discovery and
-additional browsers are planned for a later stage. Browser playback automation
-and seeking within YouTube are not implemented yet.
+Navigation accepts only HTTP(S) addresses and rejects embedded credentials.
+Search terms are URL-encoded and sent to a fixed HTTPS search endpoint.
+Window controls use standard keyboard shortcuts and only target a visible
+window whose process executable matches the selected supported browser. Windows
+must allow J.A.R.V.I.S to activate that window; if activation fails, no shortcut
+is sent. The browser must already have a visible window for these controls.
+
+Microsoft Store/MSIX installations of DuckDuckGo may not expose a conventional
+executable path and can therefore be reported as not found. Page-specific
+automation (clicking arbitrary website controls, signing in, form submission,
+downloads, and media playback/seek) is not implemented.
 
 ## Design principles
 
