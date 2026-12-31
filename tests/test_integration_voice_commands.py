@@ -377,6 +377,10 @@ def test_listener_uses_clean_aec_audio_during_tts(monkeypatch, tmp_path) -> None
             self.on_frame(SimpleNamespace(
                 microphone_present=True,
                 microphone_clean=(0.25,) * 960,
+                state=SimpleNamespace(
+                    echo_path_ready=True,
+                    echo_suppression_db=12.5,
+                ),
             ))
 
         def raise_if_failed(self):
@@ -397,6 +401,7 @@ def test_listener_uses_clean_aec_audio_during_tts(monkeypatch, tmp_path) -> None
     monkeypatch.setitem(sys.modules, "echoff", echoff)
 
     listener = speech.listen_continuously(stop_event, speaking_event)
+    assert next(listener)[0] == "aec_starting"
     assert next(listener)[0] == "aec_ready"
     assert next(listener)[0] == "wake"
     assert recognizer_audio
