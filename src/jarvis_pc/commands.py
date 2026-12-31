@@ -31,7 +31,7 @@ class CommandRouter:
             return (
                 "Доступно офлайн: «открой блокнот», «открой калькулятор», "
                 "«открой проводник», «открой загрузки», «открой браузер», "
-                "«открой настройки», «открой Chrome», «открой Яндекс», «открой DuckDuckGo», «открой сайт example.com», «найди в интернете ...», «список браузеров», «дата», «время», «состояние системы». "
+                "«открой настройки», «открой Chrome», «открой Яндекс», «открой DuckDuckGo», «открой сайт example.com», «найди в интернете ...», «найди на странице ...», «введи текст ...», «список браузеров», «дата», «время», «состояние системы». "
                 "При подключённом Google доступны: «проверь почту», «расписание», "
                 "«отправить письмо», «создать событие»; для отправки и создания "
                 "J.A.R.V.I.S запросит подтверждение."
@@ -98,6 +98,22 @@ class CommandRouter:
                 return f"Не удалось открыть YouTube: {exc}"
             return "Открываю YouTube."
 
+
+        page_find = re.fullmatch(r"найди на странице\\s+(.+)", normalized)
+        if page_find:
+            if not self.preferred_browser:
+                return "Сначала выберите браузер в настройках J.A.R.V.I.S."
+            return browser_control.control_browser(
+                self.preferred_browser, "find_text", page_find.group(1)
+            )
+
+        text_entry = re.fullmatch(r"введи текст\\s+(.+)", normalized)
+        if text_entry:
+            if not self.preferred_browser:
+                return "Сначала выберите браузер в настройках J.A.R.V.I.S."
+            return browser_control.control_browser(
+                self.preferred_browser, "type_text", text_entry.group(1)
+            )
 
         browser_actions = {
             "назад": "back", "вернись назад": "back", "предыдущая страница": "back",
