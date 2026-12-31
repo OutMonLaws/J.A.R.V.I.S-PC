@@ -38,9 +38,11 @@ microphone; it can be restarted from the same button.
 Audio recognition and echo cancellation are local; no microphone audio is sent to a cloud service.
 The voice extra installs Echoff/WebRTC AEC, which synchronizes the Windows
 speaker loopback reference with microphone capture and removes J.A.R.V.I.S
-playback from the recognition signal while keeping the microphone live. If
-Echoff is unavailable, the listener falls back to the basic mode that suppresses
-recognition during TTS playback. If an audio stream fails, the listener reports
+playback from the recognition signal while keeping the microphone live. The UI
+first reports AEC calibration and changes to AEC READY only after Echoff reports
+its measured echo-path readiness; starting capture alone is not treated as proof
+that echo cancellation is effective. If Echoff is unavailable, the listener
+falls back to the basic mode that suppresses recognition during TTS playback. If an audio stream fails, the listener reports
 the problem and retries after a short delay. Stopping listening or closing the
 app cancels reconnection. AEC performance depends on the selected devices,
 speaker volume, room acoustics, and correct loopback capture; verify it on the
