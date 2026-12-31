@@ -44,7 +44,7 @@ def test_command_sequence_runs_allowlisted_steps_in_order(monkeypatch) -> None:
         return f"done: {command}"
 
     monkeypatch.setattr(router, "handle", fake_handle)
-    result = router.handle_sequence("открой блокнот, затем открой калькулятор и открой проводник")
+    result = router.handle_sequence("открой блокнот, затем открой калькулятор, потом открой проводник")
 
     assert calls == ["открой блокнот", "открой калькулятор", "открой проводник"]
     assert "Цепочка выполнена" in result
