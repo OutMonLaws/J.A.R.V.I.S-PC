@@ -242,9 +242,13 @@ def _grant_access(path: Path, sid_text: str, permission: str, *, recursive: bool
 
 
 def _create_environment(
-    temp_dir: Path, current_dir: Path, extra_paths: tuple[Path, ...], kernel32
+    temp_dir: Path,
+    current_dir: Path,
+    extra_paths: tuple[Path, ...],
+    kernel32,
+    container_data: Path,
 ) -> ctypes.Array:
-    """Build a minimal environment while preserving Windows drive-current-dir entries."""
+    """Build a minimal environment with the AppContainer's own profile paths."""
     system_root = os.environ.get("SystemRoot", r"C:\Windows")
     raw_environment = kernel32.GetEnvironmentStringsW()
     if not raw_environment:
@@ -275,8 +279,11 @@ def _create_environment(
     entries.update({
         "SystemRoot": system_root,
         "WINDIR": system_root,
-        "TEMP": str(temp_dir),
-        "TMP": str(temp_dir),
+        "LOCALAPPDATA": str(container_data),
+        "APPDATA": str(container_data / "Roaming"),
+        "USERPROFILE": str(container_data),
+        "TEMP": str(temp_dir.parent),
+        "TMP": str(temp_dir.parent),
         "PATH": str(Path(sys.executable).parent),
         "PYTHONIOENCODING": "utf-8",
         "PYTHONDONTWRITEBYTECODE": "1",
@@ -338,7 +345,13 @@ def run_plugin(
     assigned_to_job = False
     try:
         sid, sid_text = _appcontainer_sid(plugin_id, userenv, kernel32, advapi32)
-        temp_path = Path(tempfile.mkdtemp(prefix="jarvis-plugin-"))
+        local_app_data = Path(os.environ.get(
+            "LOCALAPPDATA", str(Path.home() / "AppData" / "Local")
+        ))
+        container_data = local_app_data / "Packages" / ("JARVISPlugin_" + plugin_id) / "AC"
+        container_temp = container_data / "Temp"
+        container_temp.mkdir(parents=True, exist_ok=True)
+        temp_path = Path(tempfile.mkdtemp(prefix="jarvis-plugin-", dir=container_temp))
         request_path = temp_path / "request.json"
         response_path = temp_path / "response.json"
         request_path.write_text(
@@ -384,7 +397,7 @@ def run_plugin(
                 str(plugin_file), str(request_path), str(response_path),
             ])
         )
-        environment = _create_environment(temp_path, plugin_dir, (python, runner), kernel32)
+        environment = _create_environment(temp_path, plugin_dir, (python, runner), kernel32, container_data)
         flags = (
             EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED
             | CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT
