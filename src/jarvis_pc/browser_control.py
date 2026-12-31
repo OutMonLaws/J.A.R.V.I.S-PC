@@ -235,8 +235,19 @@ def _send_hotkey(*keys: int) -> None:
         user32.keybd_event(key, 0, 0x0002, 0)
 
 
-def control_browser(browser: str, action: str) -> str:
-    """Control the selected browser's active window using documented keyboard shortcuts."""
+def _send_text(value: str) -> None:
+    """Type Unicode text into the currently focused control without submitting it."""
+    import ctypes
+
+    user32 = ctypes.windll.user32
+    for char in value:
+        codepoint = ord(char)
+        user32.keybd_event(0, codepoint, 0x0004, 0)  # KEYEVENTF_UNICODE
+        user32.keybd_event(0, codepoint, 0x0004 | 0x0002, 0)
+
+
+def control_browser(browser: str, action: str, text: str | None = None) -> str:
+    """Control the selected browser window; text actions never press Enter."""
     key = browser.casefold().strip()
     if key not in BROWSER_NAMES:
         return f"Браузер «{browser}» пока не поддерживается."
@@ -257,8 +268,14 @@ def control_browser(browser: str, action: str) -> str:
         "top": (0x11, 0x24),              # Ctrl+Home
         "bottom": (0x11, 0x23),           # Ctrl+End
     }
-    if action not in shortcuts:
+    text_actions = {"find_text", "type_text"}
+    if action not in shortcuts and action not in text_actions:
         return "Это действие управления браузером не поддерживается."
+    if action in text_actions:
+        if not isinstance(text, str) or not text.strip():
+            return "Укажите текст для ввода."
+        if len(text) > 500 or any(ord(char) < 32 for char in text):
+            return "Текст пустой, слишком длинный или содержит управляющие символы."
     hwnd = _find_browser_window(key)
     if hwnd is None:
         return f"Окно {BROWSER_NAMES[key]} не найдено. Сначала откройте браузер."
@@ -269,6 +286,13 @@ def control_browser(browser: str, action: str) -> str:
         return "Windows не разрешила переключиться на окно браузера. Активируйте его вручную."
     if user32.GetForegroundWindow() != hwnd:
         return "Не удалось активировать окно выбранного браузера."
+    if action == "find_text":
+        _send_hotkey(*shortcuts["find"])
+        _send_text(text)
+        return "Ищу указанный текст на текущей странице."
+    if action == "type_text":
+        _send_text(text)
+        return "Ввёл текст в активное поле. Ничего не отправлял."
     _send_hotkey(*shortcuts[action])
     labels = {
         "back": "Возвращаюсь на предыдущую страницу.",
