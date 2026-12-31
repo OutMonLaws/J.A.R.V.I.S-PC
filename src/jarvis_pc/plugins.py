@@ -230,95 +230,17 @@ class PluginManager:
         return [dict(manifest) for manifest in self._loaded.values()]
 
     def handle(self, command: str) -> str | None:
+        """Fail closed until the Windows AppContainer backend is verified."""
         if not isinstance(command, str) or len(command) > MAX_COMMAND_CHARS:
             return None
         normalized = _normalize_command(command)
-        for plugin_id, manifest in self._loaded.items():
-            if normalized not in {_normalize_command(item) for item in manifest["commands"]}:
-                continue
-            plugin_path = (self.plugin_dir / plugin_id / "plugin.py").resolve()
-            runner_path = Path(__file__).with_name("plugin_runner.py").resolve()
-            request = json.dumps({"command": command}, ensure_ascii=False) + "\n"
-            env = {"SystemRoot": os.environ.get("SystemRoot", r"C:\Windows")}
-            if os.environ.get("PATH"):
-                env["PATH"] = os.environ["PATH"]
-            output_limit = 64 * 1024
-            error_limit = 8 * 1024
-            stdout_data = bytearray()
-            stderr_data = bytearray()
-            output_overflow = threading.Event()
-            process: subprocess.Popen[bytes] | None = None
-
-            def drain(stream, buffer: bytearray, limit: int) -> None:
-                try:
-                    while True:
-                        chunk = stream.read(8192)
-                        if not chunk:
-                            break
-                        if len(buffer) + len(chunk) <= limit:
-                            buffer.extend(chunk)
-                        else:
-                            output_overflow.set()
-                            if process is not None:
-                                try:
-                                    _kill_process_tree(process)
-                                except OSError:
-                                    pass
-                finally:
-                    stream.close()
-
-            try:
-                process = subprocess.Popen(
-                    [sys.executable, "-I", str(runner_path), str(plugin_path)],
-                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                    cwd=str(plugin_path.parent), env=env, shell=False, close_fds=True,
-                    start_new_session=(os.name != "nt"),
-                    creationflags=(getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) if os.name == "nt" else 0),
+        for manifest in self._loaded.values():
+            if normalized in {_normalize_command(item) for item in manifest["commands"]}:
+                return (
+                    f"Плагин «{manifest['name']}» установлен, но его запуск заблокирован: "
+                    "защищённая песочница Windows AppContainer ещё не прошла проверку. "
+                    "Обычный запуск с правами пользователя запрещён."
                 )
-                assert process.stdin is not None
-                assert process.stdout is not None
-                assert process.stderr is not None
-                readers = [
-                    threading.Thread(target=drain, args=(process.stdout, stdout_data, output_limit), daemon=True),
-                    threading.Thread(target=drain, args=(process.stderr, stderr_data, error_limit), daemon=True),
-                ]
-                for reader in readers:
-                    reader.start()
-                process.stdin.write(request.encode("utf-8"))
-                process.stdin.close()
-                try:
-                    process.wait(timeout=PLUGIN_TIMEOUT_SECONDS)
-                except subprocess.TimeoutExpired:
-                    _kill_process_tree(process)
-                    return f"Плагин «{manifest['name']}» превысил лимит времени выполнения."
-                for reader in readers:
-                    reader.join(timeout=1)
-                # A plugin may spawn a background child and return normally.
-                # Clean up the process group even after the runner has exited.
-                _kill_process_tree(process)
-            except OSError as exc:
-                if process is not None and process.poll() is None:
-                    _kill_process_tree(process)
-                return f"Не удалось запустить плагин «{manifest['name']}»: {exc}"
-            if output_overflow.is_set():
-                return f"Плагин «{manifest['name']}» превысил лимит вывода."
-            stdout_text = stdout_data.decode("utf-8", errors="replace")
-            stderr_text = stderr_data.decode("utf-8", errors="replace")
-            try:
-                payload = json.loads(stdout_text.strip().splitlines()[-1])
-            except (json.JSONDecodeError, IndexError):
-                detail = stderr_text[-1000:].strip()
-                return f"Ошибка плагина «{manifest['name']}»: {detail or 'нет корректного ответа'}"
-            if not isinstance(payload, dict):
-                return f"Плагин «{manifest['name']}» вернул некорректный формат ответа."
-            if process.returncode != 0 or "error" in payload:
-                return f"Ошибка плагина «{manifest['name']}»: {payload.get('error', 'сбой процесса')}"
-            result = payload.get("result")
-            if not isinstance(result, str):
-                return f"Плагин «{manifest['name']}» вернул ответ неверного типа."
-            if len(result) > MAX_RESULT_CHARS:
-                return f"Плагин «{manifest['name']}» вернул слишком длинный ответ."
-            return result
         return None
 
     def remove(self, plugin_id: str) -> None:
