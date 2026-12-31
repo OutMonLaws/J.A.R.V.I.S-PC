@@ -49,8 +49,7 @@ class PluginError(ValueError):
 
 def _kill_process_tree(process: subprocess.Popen[bytes]) -> None:
     """Terminate a plugin runner and its descendants where the OS supports it."""
-    if process.poll() is not None:
-        return
+    # The runner may have exited while descendants remain in its process group.
     try:
         if os.name == "nt":
             system_root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
@@ -75,14 +74,15 @@ def _kill_process_tree(process: subprocess.Popen[bytes]) -> None:
             process.kill()
         except OSError:
             pass
-    try:
-        process.wait(timeout=2)
-    except subprocess.TimeoutExpired:
+    if process.poll() is None:
         try:
-            process.kill()
-        except OSError:
-            pass
-        process.wait()
+            process.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            try:
+                process.kill()
+            except OSError:
+                pass
+            process.wait()
 
 
 def _normalize_command(command: str) -> str:
@@ -293,6 +293,9 @@ class PluginManager:
                     return f"Плагин «{manifest['name']}» превысил лимит времени выполнения."
                 for reader in readers:
                     reader.join(timeout=1)
+                # A plugin may spawn a background child and return normally.
+                # Clean up the process group even after the runner has exited.
+                _kill_process_tree(process)
             except OSError as exc:
                 if process is not None and process.poll() is None:
                     _kill_process_tree(process)
