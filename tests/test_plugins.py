@@ -211,7 +211,8 @@ def test_startup_skips_plugin_directory_symlink(tmp_path):
 
     manager.load_installed()
 
-    assert manager.list_plugins() == []
+    assert [plugin["id"] for plugin in manager.list_plugins()] == ["hello_world"]
+    assert not (plugin_root / "linked_plugin" / "manifest.json").exists()
 
 
 def test_startup_rejects_oversized_manifest(tmp_path):
