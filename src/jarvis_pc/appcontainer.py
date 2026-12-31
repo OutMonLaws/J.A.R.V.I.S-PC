@@ -379,7 +379,7 @@ def run_plugin(
         startup.lpAttributeList = attr_list
         command_line = ctypes.create_unicode_buffer(
             subprocess.list2cmdline([
-                str(python), "-I", str(runner),
+                str(python), "-I", "-S", "-B", str(runner),
                 str(plugin_file), str(request_path), str(response_path),
             ])
         )
