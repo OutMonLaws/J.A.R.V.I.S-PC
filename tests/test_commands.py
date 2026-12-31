@@ -156,3 +156,21 @@ def test_generic_browser_uses_configured_browser(monkeypatch) -> None:
 
     assert calls == [("yandex", "about:blank")]
     assert "Яндекс" in result
+
+
+
+def test_router_routes_page_find_and_text_entry(monkeypatch):
+    router = CommandRouter()
+    router.preferred_browser = "chrome"
+    calls = []
+    monkeypatch.setattr(
+        "jarvis_pc.browser_control.control_browser",
+        lambda browser, action, text=None: calls.append((browser, action, text)) or "Выполнено.",
+    )
+
+    assert router.handle("найди на странице политика конфиденциальности") == "Выполнено."
+    assert router.handle("введи текст привет мир") == "Выполнено."
+    assert calls == [
+        ("chrome", "find_text", "политика конфиденциальности"),
+        ("chrome", "type_text", "привет мир"),
+    ]
