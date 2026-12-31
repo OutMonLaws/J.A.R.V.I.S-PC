@@ -1,0 +1,432 @@
+"""Windows AppContainer launcher for untrusted J.A.R.V.I.S plugins.
+
+The launcher is deliberately fail-closed. It creates a per-plugin AppContainer
+with no capabilities, denies child-process creation, assigns the process to a
+kill-on-close Job Object, and grants the container access only to the Python
+runtime, this package's runner, the selected plugin and one private IPC folder.
+
+This backend must pass the Windows negative security tests before PluginManager
+is allowed to use it.
+"""
+from __future__ import annotations
+
+import ctypes
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+from ctypes import wintypes
+from pathlib import Path
+from typing import Any
+
+MAX_IPC_BYTES = 64 * 1024
+MAX_PLUGIN_OUTPUT = 16 * 1024
+WAIT_SLICE_MS = 100
+PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES = 0x00020009
+PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY = 0x0002000E
+PROCESS_CREATION_CHILD_PROCESS_RESTRICTED = 0x01
+EXTENDED_STARTUPINFO_PRESENT = 0x00080000
+CREATE_SUSPENDED = 0x00000004
+CREATE_NO_WINDOW = 0x08000000
+CREATE_UNICODE_ENVIRONMENT = 0x00000400
+TOKEN_QUERY = 0x0008
+TOKEN_IS_APP_CONTAINER = 29
+JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
+JOB_OBJECT_LIMIT_PROCESS_TIME = 0x00000002
+JOB_OBJECT_LIMIT_ACTIVE_PROCESS = 0x00000008
+JOB_OBJECT_LIMIT_PROCESS_MEMORY = 0x00000100
+JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
+WAIT_OBJECT_0 = 0
+WAIT_TIMEOUT = 258
+INFINITE = 0xFFFFFFFF
+ERROR_ALREADY_EXISTS_HR = 0x800700B7
+
+
+class AppContainerError(RuntimeError):
+    """Raised when a required sandbox control cannot be established."""
+
+
+class SECURITY_CAPABILITIES(ctypes.Structure):
+    _fields_ = [
+        ("AppContainerSid", ctypes.c_void_p),
+        ("Capabilities", ctypes.c_void_p),
+        ("CapabilityCount", wintypes.DWORD),
+        ("Reserved", wintypes.DWORD),
+    ]
+
+
+class STARTUPINFO(ctypes.Structure):
+    _fields_ = [
+        ("cb", wintypes.DWORD), ("lpReserved", wintypes.LPWSTR),
+        ("lpDesktop", wintypes.LPWSTR), ("lpTitle", wintypes.LPWSTR),
+        ("dwX", wintypes.DWORD), ("dwY", wintypes.DWORD),
+        ("dwXSize", wintypes.DWORD), ("dwYSize", wintypes.DWORD),
+        ("dwXCountChars", wintypes.DWORD), ("dwYCountChars", wintypes.DWORD),
+        ("dwFillAttribute", wintypes.DWORD), ("dwFlags", wintypes.DWORD),
+        ("wShowWindow", wintypes.WORD), ("cbReserved2", wintypes.WORD),
+        ("lpReserved2", ctypes.c_void_p), ("hStdInput", wintypes.HANDLE),
+        ("hStdOutput", wintypes.HANDLE), ("hStdError", wintypes.HANDLE),
+    ]
+
+
+class STARTUPINFOEX(ctypes.Structure):
+    _fields_ = [("StartupInfo", STARTUPINFO), ("lpAttributeList", ctypes.c_void_p)]
+
+
+class PROCESS_INFORMATION(ctypes.Structure):
+    _fields_ = [
+        ("hProcess", wintypes.HANDLE), ("hThread", wintypes.HANDLE),
+        ("dwProcessId", wintypes.DWORD), ("dwThreadId", wintypes.DWORD),
+    ]
+
+
+class BASIC_LIMIT_INFORMATION(ctypes.Structure):
+    _fields_ = [
+        ("PerProcessUserTimeLimit", ctypes.c_longlong),
+        ("PerJobUserTimeLimit", ctypes.c_longlong),
+        ("LimitFlags", wintypes.DWORD),
+        ("MinimumWorkingSetSize", ctypes.c_size_t),
+        ("MaximumWorkingSetSize", ctypes.c_size_t),
+        ("ActiveProcessLimit", wintypes.DWORD),
+        ("Affinity", ctypes.c_size_t),
+        ("PriorityClass", wintypes.DWORD),
+        ("SchedulingClass", wintypes.DWORD),
+    ]
+
+
+class IO_COUNTERS(ctypes.Structure):
+    _fields_ = [
+        ("ReadOperationCount", ctypes.c_ulonglong),
+        ("WriteOperationCount", ctypes.c_ulonglong),
+        ("OtherOperationCount", ctypes.c_ulonglong),
+        ("ReadTransferCount", ctypes.c_ulonglong),
+        ("WriteTransferCount", ctypes.c_ulonglong),
+        ("OtherTransferCount", ctypes.c_ulonglong),
+    ]
+
+
+class EXTENDED_LIMIT_INFORMATION(ctypes.Structure):
+    _fields_ = [
+        ("BasicLimitInformation", BASIC_LIMIT_INFORMATION),
+        ("IoInfo", IO_COUNTERS),
+        ("ProcessMemoryLimit", ctypes.c_size_t),
+        ("JobMemoryLimit", ctypes.c_size_t),
+        ("PeakProcessMemoryUsed", ctypes.c_size_t),
+        ("PeakJobMemoryUsed", ctypes.c_size_t),
+    ]
+
+
+def _win_error(api: str) -> AppContainerError:
+    return AppContainerError(f"{api} failed: {ctypes.WinError(ctypes.get_last_error())}")
+
+
+def _windows_apis():
+    if sys.platform != "win32":
+        raise AppContainerError("AppContainer доступен только в Windows.")
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    userenv = ctypes.WinDLL("userenv", use_last_error=True)
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+
+    kernel32.InitializeProcThreadAttributeList.argtypes = [
+        ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, ctypes.POINTER(ctypes.c_size_t)
+    ]
+    kernel32.InitializeProcThreadAttributeList.restype = wintypes.BOOL
+    kernel32.UpdateProcThreadAttribute.argtypes = [
+        ctypes.c_void_p, wintypes.DWORD, ctypes.c_size_t, ctypes.c_void_p,
+        ctypes.c_size_t, ctypes.c_void_p, ctypes.c_void_p
+    ]
+    kernel32.UpdateProcThreadAttribute.restype = wintypes.BOOL
+    kernel32.DeleteProcThreadAttributeList.argtypes = [ctypes.c_void_p]
+    kernel32.CreateProcessW.argtypes = [
+        wintypes.LPCWSTR, wintypes.LPWSTR, ctypes.c_void_p, ctypes.c_void_p,
+        wintypes.BOOL, wintypes.DWORD, ctypes.c_void_p, wintypes.LPCWSTR,
+        ctypes.c_void_p, ctypes.POINTER(PROCESS_INFORMATION)
+    ]
+    kernel32.CreateProcessW.restype = wintypes.BOOL
+    kernel32.OpenProcessToken.argtypes = [
+        wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)
+    ]
+    kernel32.OpenProcessToken.restype = wintypes.BOOL
+    kernel32.GetTokenInformation.argtypes = [
+        wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD)
+    ]
+    kernel32.GetTokenInformation.restype = wintypes.BOOL
+    kernel32.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+    kernel32.CreateJobObjectW.restype = wintypes.HANDLE
+    kernel32.SetInformationJobObject.argtypes = [
+        wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD
+    ]
+    kernel32.SetInformationJobObject.restype = wintypes.BOOL
+    kernel32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    kernel32.AssignProcessToJobObject.restype = wintypes.BOOL
+    kernel32.ResumeThread.argtypes = [wintypes.HANDLE]
+    kernel32.ResumeThread.restype = wintypes.DWORD
+    kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel32.WaitForSingleObject.restype = wintypes.DWORD
+    kernel32.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
+    kernel32.TerminateJobObject.restype = wintypes.BOOL
+    kernel32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    kernel32.GetExitCodeProcess.restype = wintypes.BOOL
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.CloseHandle.restype = wintypes.BOOL
+    kernel32.FreeSid.argtypes = [ctypes.c_void_p]
+    kernel32.FreeSid.restype = ctypes.c_void_p
+    kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+    kernel32.LocalFree.restype = ctypes.c_void_p
+
+    userenv.CreateAppContainerProfile.argtypes = [
+        wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.LPCWSTR,
+        ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p)
+    ]
+    userenv.CreateAppContainerProfile.restype = ctypes.c_long
+    userenv.DeriveAppContainerSidFromAppContainerName.argtypes = [
+        wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_void_p)
+    ]
+    userenv.DeriveAppContainerSidFromAppContainerName.restype = ctypes.c_long
+    advapi32.ConvertSidToStringSidW.argtypes = [
+        ctypes.c_void_p, ctypes.POINTER(wintypes.LPWSTR)
+    ]
+    advapi32.ConvertSidToStringSidW.restype = wintypes.BOOL
+    return kernel32, userenv, advapi32
+
+
+def _appcontainer_sid(plugin_id: str, userenv, kernel32, advapi32) -> tuple[int, str]:
+    name = "JARVISPlugin_" + plugin_id
+    sid = ctypes.c_void_p()
+    hr = userenv.CreateAppContainerProfile(
+        name, "J.A.R.V.I.S plugin " + plugin_id,
+        "Restricted execution container for a J.A.R.V.I.S plugin",
+        None, 0, ctypes.byref(sid)
+    )
+    if hr & 0xFFFFFFFF == ERROR_ALREADY_EXISTS_HR:
+        hr = userenv.DeriveAppContainerSidFromAppContainerName(name, ctypes.byref(sid))
+    if hr < 0 or not sid:
+        raise AppContainerError(f"Не удалось создать профиль AppContainer (HRESULT 0x{hr & 0xFFFFFFFF:08X}).")
+    sid_text = wintypes.LPWSTR()
+    if not advapi32.ConvertSidToStringSidW(sid, ctypes.byref(sid_text)):
+        kernel32.FreeSid(sid)
+        raise _win_error("ConvertSidToStringSidW")
+    try:
+        return sid.value, sid_text.value
+    finally:
+        kernel32.LocalFree(sid_text)
+
+
+def _grant_access(path: Path, sid_text: str, permission: str, *, recursive: bool) -> None:
+    system_root = os.environ.get("SystemRoot", r"C:\Windows")
+    icacls = Path(system_root) / "System32" / "icacls.exe"
+    if not icacls.is_file():
+        raise AppContainerError("Не найден системный icacls.exe.")
+    args = [str(icacls), str(path), "/grant", f"*{sid_text}:({permission})"]
+    if recursive:
+        args.extend(["/T", "/C"])
+    result = subprocess.run(
+        args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE, timeout=60, check=False, shell=False,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    if result.returncode != 0:
+        detail = result.stderr.decode("utf-8", "replace")[-1000:]
+        raise AppContainerError(f"Не удалось выдать минимальные ACL для AppContainer: {detail}")
+
+
+def _create_environment(temp_dir: Path) -> ctypes.Array:
+    system_root = os.environ.get("SystemRoot", r"C:\Windows")
+    entries = {
+        "SystemRoot": system_root,
+        "WINDIR": system_root,
+        "TEMP": str(temp_dir),
+        "TMP": str(temp_dir),
+        "PATH": str(Path(sys.executable).parent),
+        "PYTHONIOENCODING": "utf-8",
+        "PYTHONDONTWRITEBYTECODE": "1",
+    }
+    block = "\0".join(f"{key}={value}" for key, value in sorted(entries.items())) + "\0\0"
+    return ctypes.create_unicode_buffer(block)
+
+
+def _configure_job(kernel32, job, memory_limit: int, cpu_seconds: int) -> None:
+    limits = EXTENDED_LIMIT_INFORMATION()
+    limits.BasicLimitInformation.LimitFlags = (
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        | JOB_OBJECT_LIMIT_ACTIVE_PROCESS
+        | JOB_OBJECT_LIMIT_PROCESS_MEMORY
+        | JOB_OBJECT_LIMIT_PROCESS_TIME
+    )
+    limits.BasicLimitInformation.ActiveProcessLimit = 1
+    limits.BasicLimitInformation.PerProcessUserTimeLimit = cpu_seconds * 10_000_000
+    limits.ProcessMemoryLimit = memory_limit
+    if not kernel32.SetInformationJobObject(
+        job, JOB_OBJECT_EXTENDED_LIMIT_INFORMATION,
+        ctypes.byref(limits), ctypes.sizeof(limits)
+    ):
+        raise _win_error("SetInformationJobObject")
+
+
+def run_plugin(
+    plugin_id: str,
+    plugin_dir: Path,
+    command: str,
+    *,
+    timeout_seconds: float = 3.0,
+    memory_limit_bytes: int = 256 * 1024 * 1024,
+) -> str:
+    """Run one plugin handler inside a no-capability AppContainer or raise."""
+    if sys.platform != "win32":
+        raise AppContainerError("Запуск плагинов разрешён только в Windows AppContainer.")
+    if not plugin_id or len(plugin_id) > 40 or not plugin_id.replace("_", "").replace("-", "").isalnum():
+        raise AppContainerError("Некорректный ID плагина.")
+    plugin_dir = Path(plugin_dir).resolve(strict=True)
+    plugin_file = plugin_dir / "plugin.py"
+    runner = Path(__file__).with_name("plugin_runner.py").resolve(strict=True)
+    python = Path(sys.executable).resolve(strict=True)
+    if not plugin_file.is_file() or plugin_file.is_symlink():
+        raise AppContainerError("Не найден безопасный файл plugin.py.")
+    if timeout_seconds <= 0 or timeout_seconds > 10:
+        raise AppContainerError("Недопустимый лимит времени плагина.")
+
+    kernel32, userenv, advapi32 = _windows_apis()
+    sid = None
+    job = None
+    process_info = PROCESS_INFORMATION()
+    attr_list = None
+    attr_initialized = False
+    handles_to_close: list[Any] = []
+    temp_path: Path | None = None
+    try:
+        sid, sid_text = _appcontainer_sid(plugin_id, userenv, kernel32, advapi32)
+        temp_path = Path(tempfile.mkdtemp(prefix="jarvis-plugin-"))
+        request_path = temp_path / "request.json"
+        response_path = temp_path / "response.json"
+        request_path.write_text(
+            json.dumps({"command": command}, ensure_ascii=False), encoding="utf-8"
+        )
+
+        # Only the interpreter/runtime and the two code directories are readable.
+        _grant_access(python.parent, sid_text, "OI)(CI)(RX", recursive=True)
+        _grant_access(runner.parent, sid_text, "OI)(CI)(RX", recursive=True)
+        _grant_access(plugin_dir, sid_text, "OI)(CI)(RX", recursive=True)
+        _grant_access(temp_path, sid_text, "OI)(CI)(M", recursive=True)
+
+        security = SECURITY_CAPABILITIES(sid, None, 0, 0)
+        child_policy = wintypes.DWORD(PROCESS_CREATION_CHILD_PROCESS_RESTRICTED)
+        attr_size = ctypes.c_size_t()
+        kernel32.InitializeProcThreadAttributeList(None, 2, 0, ctypes.byref(attr_size))
+        if not attr_size.value:
+            raise _win_error("InitializeProcThreadAttributeList(size)")
+        attr_buffer = ctypes.create_string_buffer(attr_size.value)
+        attr_list = ctypes.cast(attr_buffer, ctypes.c_void_p)
+        if not kernel32.InitializeProcThreadAttributeList(
+            attr_list, 2, 0, ctypes.byref(attr_size)
+        ):
+            raise _win_error("InitializeProcThreadAttributeList")
+        attr_initialized = True
+        if not kernel32.UpdateProcThreadAttribute(
+            attr_list, 0, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
+            ctypes.byref(security), ctypes.sizeof(security), None, None
+        ):
+            raise _win_error("UpdateProcThreadAttribute(AppContainer)")
+        if not kernel32.UpdateProcThreadAttribute(
+            attr_list, 0, PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY,
+            ctypes.byref(child_policy), ctypes.sizeof(child_policy), None, None
+        ):
+            raise _win_error("UpdateProcThreadAttribute(child policy)")
+
+        startup = STARTUPINFOEX()
+        startup.StartupInfo.cb = ctypes.sizeof(STARTUPINFOEX)
+        startup.lpAttributeList = attr_list
+        command_line = ctypes.create_unicode_buffer(
+            subprocess.list2cmdline([
+                str(python), "-I", str(runner),
+                str(plugin_file), str(request_path), str(response_path),
+            ])
+        )
+        environment = _create_environment(temp_path)
+        flags = (
+            EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED
+            | CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT
+        )
+        if not kernel32.CreateProcessW(
+            str(python), command_line, None, None, False, flags,
+            ctypes.cast(environment, ctypes.c_void_p), str(plugin_dir),
+            ctypes.byref(startup), ctypes.byref(process_info)
+        ):
+            raise _win_error("CreateProcessW(AppContainer)")
+        handles_to_close.extend([process_info.hProcess, process_info.hThread])
+
+        token = wintypes.HANDLE()
+        if not kernel32.OpenProcessToken(process_info.hProcess, TOKEN_QUERY, ctypes.byref(token)):
+            raise _win_error("OpenProcessToken")
+        handles_to_close.append(token)
+        is_container = wintypes.DWORD()
+        returned = wintypes.DWORD()
+        if not kernel32.GetTokenInformation(
+            token, TOKEN_IS_APP_CONTAINER, ctypes.byref(is_container),
+            ctypes.sizeof(is_container), ctypes.byref(returned)
+        ) or is_container.value != 1:
+            raise AppContainerError("Проверка токена AppContainer не пройдена; запуск отменён.")
+
+        job = kernel32.CreateJobObjectW(None, None)
+        if not job:
+            raise _win_error("CreateJobObjectW")
+        handles_to_close.append(job)
+        _configure_job(
+            kernel32, job, memory_limit_bytes,
+            max(1, int(timeout_seconds))
+        )
+        if not kernel32.AssignProcessToJobObject(job, process_info.hProcess):
+            raise _win_error("AssignProcessToJobObject")
+        if kernel32.ResumeThread(process_info.hThread) == 0xFFFFFFFF:
+            raise _win_error("ResumeThread")
+
+        deadline = time.monotonic() + timeout_seconds
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                kernel32.TerminateJobObject(job, 0xDEAD)
+                raise AppContainerError("Плагин превысил лимит времени и был остановлен.")
+            wait_ms = max(1, min(WAIT_SLICE_MS, int(remaining * 1000)))
+            wait_result = kernel32.WaitForSingleObject(process_info.hProcess, wait_ms)
+            if wait_result == WAIT_OBJECT_0:
+                break
+            if wait_result != WAIT_TIMEOUT:
+                kernel32.TerminateJobObject(job, 0xDEAD)
+                raise _win_error("WaitForSingleObject")
+
+        exit_code = wintypes.DWORD()
+        if not kernel32.GetExitCodeProcess(process_info.hProcess, ctypes.byref(exit_code)):
+            raise _win_error("GetExitCodeProcess")
+        if exit_code.value != 0:
+            raise AppContainerError(f"Плагин завершился с кодом {exit_code.value}.")
+        if not response_path.is_file() or response_path.stat().st_size > MAX_IPC_BYTES:
+            raise AppContainerError("Плагин не вернул корректный ответ.")
+        response = json.loads(response_path.read_text(encoding="utf-8"))
+        result = response.get("result")
+        if not isinstance(result, str):
+            raise AppContainerError("Плагин вернул ответ неверного типа.")
+        if len(result) > MAX_PLUGIN_OUTPUT:
+            raise AppContainerError("Ответ плагина превышает допустимый размер.")
+        return result
+    finally:
+        if job:
+            # KILL_ON_JOB_CLOSE ensures the complete job is terminated.
+            kernel32.CloseHandle(job)
+            if job in handles_to_close:
+                handles_to_close.remove(job)
+        if process_info.hProcess:
+            kernel32.CloseHandle(process_info.hProcess)
+        if process_info.hThread:
+            kernel32.CloseHandle(process_info.hThread)
+        for handle in handles_to_close:
+            if handle and handle not in (process_info.hProcess, process_info.hThread, job):
+                kernel32.CloseHandle(handle)
+        if attr_initialized and attr_list:
+            kernel32.DeleteProcThreadAttributeList(attr_list)
+        if sid:
+            kernel32.FreeSid(sid)
+        if temp_path:
+            import shutil
+            shutil.rmtree(temp_path, ignore_errors=True)
