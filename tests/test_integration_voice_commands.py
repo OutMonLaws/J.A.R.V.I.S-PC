@@ -125,3 +125,20 @@ def test_voice_datetime_accepts_common_vosk_formats(value) -> None:
 def test_voice_datetime_rejects_ambiguous_or_invalid_values() -> None:
     assert parse_voice_datetime("завтра утром") is None
     assert parse_voice_datetime("32.01.2027 10:30") is None
+
+
+
+from jarvis_pc.speech import audio_error_message
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (RuntimeError("Invalid device ID"), "Микрофон не найден."),
+        (RuntimeError("device busy"), "Микрофон занят"),
+        (RuntimeError("permission denied"), "Нет доступа к микрофону."),
+        (RuntimeError("backend crashed"), "Ошибка микрофона: backend crashed"),
+    ],
+)
+def test_microphone_errors_have_actionable_messages(error, expected) -> None:
+    assert audio_error_message(error).startswith(expected)
