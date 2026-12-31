@@ -199,7 +199,9 @@ def is_voice_draft_cancel_command(command: str) -> bool:
 
 
 def parse_voice_draft_command(command: str, kind: str) -> tuple[str, str] | None:
-    """Parse an explicit voice field command for an open email/event draft."""
+    """Parse and bound voice data before it can enter an email/event draft."""
+    if not isinstance(command, str) or len(command) > 100_512:
+        return None
     normalized = " ".join(command.lower().replace("ё", "е").split())
     prefixes = {
         "email": {
@@ -214,11 +216,33 @@ def parse_voice_draft_command(command: str, kind: str) -> tuple[str, str] | None
             "description": ("описание ", "подробности "),
         },
     }
+    limits = {
+        "recipient": 254, "subject": 200, "body": 100_000,
+        "summary": 200, "start": 32, "end": 32, "description": 5_000,
+    }
     for field, variants in prefixes.get(kind, {}).items():
         for prefix in variants:
             if normalized.startswith(prefix):
                 value = command.strip()[len(prefix):].strip()
-                return (field, value) if value else None
+                if not value or len(value) > limits[field]:
+                    return None
+                if any(ord(char) < 32 or ord(char) == 127 for char in value):
+                    return None
+                if field == "recipient":
+                    from email.headerregistry import Address
+                    if any(char in value for char in "\\r\\n,;<>"):
+                        return None
+                    try:
+                        parsed = Address(addr_spec=value)
+                    except (TypeError, ValueError):
+                        return None
+                    if parsed.addr_spec != value or "@" not in value:
+                        return None
+                if field in {"subject", "summary"} and any(
+                    char in value for char in "\\r\\n"
+                ):
+                    return None
+                return field, value
     return None
 
 
@@ -773,14 +797,14 @@ class JarvisWindow(QMainWindow):
                         parsed_time = parse_voice_datetime(value)
                         if parsed_time is None:
                             self.speech.speak("Не распознал дату. Произнесите день, месяц, год, часы и минуты.")
-                            self.log(f"Не удалось распознать дату для поля {field}: {value}")
+                            self.log(f"Не удалось распознать дату для поля {field}; значение скрыто.")
                             return
                         getattr(dialog, field).setDateTime(QDateTime(parsed_time))
                 self.log(f"Голосом заполнено поле: {field}.")
                 self.speech.speak("Поле заполнено, сэр.")
                 return
-            self.log(f"> {command}")
-            self.speech.speak("Сэр, команда не распознана как поле черновика. Скажите получатель, тема или текст.")
+            self.log("Команда черновика не распознана; содержимое скрыто.")
+            self.speech.speak("Сэр, команда не распознана как поле черновика. Скажите получатель, тему или текст.")
             return
         self.log(f"> {command}")
         action = integration_action_for(command)
