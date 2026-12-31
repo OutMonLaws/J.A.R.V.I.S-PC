@@ -1,45 +1,47 @@
-"""Installable J.A.R.V.I.S plugin packages (.jarvisplugin)."""
+"""Installable J.A.R.V.I.S plugin packages (.jarvisplugin).
+
+Plugin handlers execute in a short-lived child process. This contains crashes and
+keeps plugin imports out of the GUI process, but it is NOT a security sandbox:
+the child still runs as the current Windows user.
+"""
 from __future__ import annotations
 
-import importlib.util
 import json
+import os
 import re
 import shutil
+import subprocess
 import sys
 import zipfile
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 MAX_PACKAGE_BYTES = 2 * 1024 * 1024
 MAX_ARCHIVE_BYTES = 3 * 1024 * 1024
+MAX_COMMAND_CHARS = 4096
+MAX_RESULT_CHARS = 16384
+PLUGIN_TIMEOUT_SECONDS = 3
 PLUGIN_ID = re.compile(r"^[a-z][a-z0-9_-]{1,39}$")
 
-# Commands handled by J.A.R.V.I.S itself must never be shadowed by plugins.
 RESERVED_COMMANDS = {
-    "помощь", "что ты умеешь", "help",
-    "время", "сколько времени", "который час",
-    "дата", "какое сегодня число", "сегодняшняя дата",
-    "состояние системы", "статус системы", "информация о системе",
-    "открой блокнот", "запусти блокнот",
-    "открой калькулятор", "запусти калькулятор",
-    "открой проводник", "запусти проводник",
-    "открой загрузки", "открой папку загрузки",
-    "открой браузер", "запусти браузер",
-    "открой настройки", "открой параметры windows",
-    "проверь почту", "проверь мою почту", "прочитай почту",
-    "последние письма", "что в почте", "есть ли новые письма",
+    "помощь", "что ты умеешь", "help", "время", "сколько времени", "который час",
+    "дата", "какое сегодня число", "сегодняшняя дата", "состояние системы",
+    "статус системы", "информация о системе", "открой блокнот", "запусти блокнот",
+    "открой калькулятор", "запусти калькулятор", "открой проводник",
+    "запусти проводник", "открой загрузки", "открой папку загрузки",
+    "открой браузер", "запусти браузер", "открой настройки",
+    "открой параметры windows", "проверь почту", "проверь мою почту",
+    "прочитай почту", "последние письма", "что в почте", "есть ли новые письма",
     "какие у меня сегодня события", "что у меня сегодня", "расписание",
-    "события календаря", "ближайшие события", "что в календаре",
-    "мои репозитории", "покажи репозитории", "репозитории github",
-    "мои проекты на github", "отправить письмо", "напиши письмо",
-    "новое письмо", "создать событие", "добавить событие",
-    "запланировать событие",
+    "события календаря", "ближайшие события", "что в календаре", "мои репозитории",
+    "покажи репозитории", "репозитории github", "мои проекты на github",
+    "отправить письмо", "напиши письмо", "новое письмо", "создать событие",
+    "добавить событие", "запланировать событие",
 }
 
 
 class PluginError(ValueError):
-    """Raised when a plugin package is invalid or cannot be loaded."""
+    """Raised when a plugin package is invalid or cannot be executed."""
 
 
 def _normalize_command(command: str) -> str:
@@ -47,10 +49,9 @@ def _normalize_command(command: str) -> str:
 
 
 class PluginManager:
-    """Loads user-installed Python plugins from validated .jarvisplugin archives.
+    """Validate plugin packages and execute each handler in a child process.
 
-    Plugins are trusted executable code, not sandboxed. The UI must obtain
-    explicit user consent before installation.
+    Child processes are not sandboxed and retain the current user's OS access.
     """
 
     def __init__(self, plugin_dir: Path | None = None) -> None:
@@ -61,7 +62,7 @@ class PluginManager:
             plugin_dir = base
         self.plugin_dir = Path(plugin_dir)
         self.plugin_dir.mkdir(parents=True, exist_ok=True)
-        self._loaded: dict[str, tuple[dict[str, Any], ModuleType]] = {}
+        self._loaded: dict[str, dict[str, Any]] = {}
         self.load_installed()
 
     def install(self, package: str | Path) -> dict[str, Any]:
@@ -86,6 +87,11 @@ class PluginManager:
             raise PluginError(f"Не удалось прочитать пакет плагина: {exc}") from exc
 
         self._validate_manifest(manifest)
+        try:
+            compile(source.decode("utf-8"), "plugin.py", "exec")
+        except (UnicodeDecodeError, SyntaxError) as exc:
+            raise PluginError(f"Исходный код плагина некорректен: {exc}") from exc
+
         plugin_id = manifest["id"]
         target = self.plugin_dir / plugin_id
         if target.exists():
@@ -97,12 +103,12 @@ class PluginManager:
                 json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
             )
             (target / "plugin.py").write_bytes(source)
-            self._load_one(target, manifest)
+            self._loaded[plugin_id] = manifest
         except Exception:
             shutil.rmtree(target, ignore_errors=True)
             self._loaded.pop(plugin_id, None)
             raise
-        return manifest
+        return dict(manifest)
 
     @staticmethod
     def _validate_manifest(manifest: Any) -> None:
@@ -136,32 +142,17 @@ class PluginManager:
         reserved = commands & RESERVED_COMMANDS
         if reserved:
             raise PluginError(
-                "Плагин не может переопределять встроенные команды: "
-                + ", ".join(sorted(reserved))
+                "Плагин не может переопределять встроенные команды: " + ", ".join(sorted(reserved))
             )
-        for installed, _module in self._loaded.values():
-            existing = {_normalize_command(item) for item in installed["commands"]}
-            overlap = commands & existing
+        for installed in self._loaded.values():
+            overlap = commands & {_normalize_command(item) for item in installed["commands"]}
             if overlap:
                 raise PluginError(
-                    "Команда уже принадлежит установленному плагину: "
-                    + ", ".join(sorted(overlap))
+                    "Команда уже принадлежит установленному плагину: " + ", ".join(sorted(overlap))
                 )
 
-    def _load_one(self, folder: Path, manifest: dict[str, Any]) -> None:
-        plugin_id = manifest["id"]
-        self._validate_command_collisions(manifest)
-        path = folder / "plugin.py"
-        spec = importlib.util.spec_from_file_location(f"jarvis_plugin_{plugin_id}", path)
-        if spec is None or spec.loader is None:
-            raise PluginError(f"Не удалось загрузить плагин «{plugin_id}».")
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        if not callable(getattr(module, "handle", None)):
-            raise PluginError("В plugin.py должна быть функция handle(command).")
-        self._loaded[plugin_id] = (manifest, module)
-
     def load_installed(self) -> None:
+        self._loaded.clear()
         for folder in sorted(self.plugin_dir.iterdir()):
             if not folder.is_dir():
                 continue
@@ -170,28 +161,57 @@ class PluginManager:
                 self._validate_manifest(manifest)
                 if manifest["id"] != folder.name:
                     raise PluginError("ID плагина не совпадает с именем каталога.")
-                self._load_one(folder, manifest)
+                self._validate_command_collisions(manifest)
+                source = (folder / "plugin.py").read_bytes()
+                if len(source) > MAX_PACKAGE_BYTES:
+                    raise PluginError("Файл плагина превышает допустимый размер 2 МБ.")
+                compile(source.decode("utf-8"), "plugin.py", "exec")
+                self._loaded[folder.name] = manifest
             except Exception:
-                # A broken or conflicting third-party plugin must not prevent startup.
-                self._loaded.pop(folder.name, None)
+                # A broken or conflicting plugin is disabled without executing it.
+                continue
 
     def list_plugins(self) -> list[dict[str, Any]]:
-        return [dict(manifest) for manifest, _ in self._loaded.values()]
+        return [dict(manifest) for manifest in self._loaded.values()]
 
     def handle(self, command: str) -> str | None:
+        if not isinstance(command, str) or len(command) > MAX_COMMAND_CHARS:
+            return None
         normalized = _normalize_command(command)
-        for manifest, module in self._loaded.values():
-            commands = {_normalize_command(item) for item in manifest["commands"]}
-            if normalized not in commands:
+        for plugin_id, manifest in self._loaded.items():
+            if normalized not in {_normalize_command(item) for item in manifest["commands"]}:
                 continue
+            plugin_path = (self.plugin_dir / plugin_id / "plugin.py").resolve()
+            runner_path = Path(__file__).with_name("plugin_runner.py").resolve()
+            request = json.dumps({"command": command}, ensure_ascii=False) + "\n"
+            env = {"SystemRoot": os.environ.get("SystemRoot", r"C:\\Windows")}
+            if os.environ.get("PATH"):
+                env["PATH"] = os.environ["PATH"]
             try:
-                result = module.handle(command)
-            except Exception as exc:
-                return f"Ошибка плагина «{manifest['name']}»: {exc}"
-            if result is None:
-                return f"Плагин «{manifest['name']}» не вернул ответ."
+                completed = subprocess.run(
+                    [sys.executable, "-I", str(runner_path), str(plugin_path)],
+                    input=request, capture_output=True, text=True, encoding="utf-8",
+                    errors="replace", timeout=PLUGIN_TIMEOUT_SECONDS, check=False,
+                    cwd=str(plugin_path.parent), env=env, shell=False, close_fds=True,
+                )
+            except subprocess.TimeoutExpired:
+                return f"Плагин «{manifest['name']}» превысил лимит времени выполнения."
+            except OSError as exc:
+                return f"Не удалось запустить плагин «{manifest['name']}»: {exc}"
+            if len(completed.stdout) > 1024 * 1024 or len(completed.stderr) > 1024 * 1024:
+                return f"Плагин «{manifest['name']}» вернул слишком большой ответ."
+            try:
+                payload = json.loads(completed.stdout.strip().splitlines()[-1])
+            except (json.JSONDecodeError, IndexError):
+                detail = completed.stderr[-1000:].strip()
+                return f"Ошибка плагина «{manifest['name']}»: {detail or 'нет корректного ответа'}"
+            if completed.returncode != 0 or "error" in payload:
+                return f"Ошибка плагина «{manifest['name']}»: {payload.get('error', 'сбой процесса')}"
+            result = payload.get("result")
             if not isinstance(result, str):
                 return f"Плагин «{manifest['name']}» вернул ответ неверного типа."
+            if len(result) > MAX_RESULT_CHARS:
+                return f"Плагин «{manifest['name']}» вернул слишком длинный ответ."
             return result
         return None
 
