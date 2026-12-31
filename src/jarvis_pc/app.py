@@ -7,10 +7,11 @@ import sys
 import threading
 from datetime import datetime
 
-from PySide6.QtCore import QThread, Qt, Signal, QTimer
+from PySide6.QtCore import QDateTime, QThread, Qt, Signal, QTimer
 from PySide6.QtWidgets import (
-    QApplication, QFileDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow,
-    QInputDialog, QMessageBox, QPushButton, QTextEdit, QVBoxLayout, QWidget,
+    QApplication, QDateTimeEdit, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
+    QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QInputDialog,
+    QMessageBox, QPushButton, QTextEdit, QVBoxLayout, QWidget,
 )
 
 from jarvis_pc.commands import CommandRouter
@@ -87,9 +88,10 @@ class IntegrationWorker(QThread):
     completed = Signal(str, str)
     failed = Signal(str)
 
-    def __init__(self, action: str, parent=None) -> None:
+    def __init__(self, action: str, payload: dict[str, str] | None = None, parent=None) -> None:
         super().__init__(parent)
         self.action = action
+        self.payload = payload or {}
 
     def run(self) -> None:
         try:
@@ -108,6 +110,19 @@ class IntegrationWorker(QThread):
                 )
                 title = "Google Calendar"
                 message = details or "Предстоящих событий нет."
+            elif self.action == "send_mail":
+                message_id = integrations.send_email(
+                    self.payload["recipient"], self.payload["subject"], self.payload["body"]
+                )
+                title = "Gmail"
+                message = f"Письмо отправлено. Идентификатор: {message_id or 'получен'}"
+            elif self.action == "create_event":
+                event_id = integrations.create_calendar_event(
+                    self.payload["summary"], self.payload["start"],
+                    self.payload["end"], self.payload.get("description", ""),
+                )
+                title = "Google Calendar"
+                message = f"Событие создано. Идентификатор: {event_id or 'получен'}"
             else:
                 items = integrations.list_github_repositories()
                 details = "\n".join(
@@ -139,11 +154,80 @@ def integration_action_for(command: str) -> str | None:
             "мои репозитории", "покажи репозитории", "репозитории github",
             "мои проекты на github",
         ),
+        "compose_mail": ("отправить письмо", "напиши письмо", "новое письмо"),
+        "compose_event": ("создать событие", "добавить событие", "запланировать событие"),
     }
     for action, variants in phrases.items():
         if normalized in variants:
             return action
     return None
+
+
+class EmailComposerDialog(QDialog):
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Новое письмо Gmail")
+        self.setMinimumWidth(460)
+        layout = QFormLayout(self)
+        self.recipient = QLineEdit()
+        self.recipient.setPlaceholderText("name@example.com")
+        self.subject = QLineEdit()
+        self.body = QTextEdit()
+        self.body.setMinimumHeight(150)
+        layout.addRow("Получатель:", self.recipient)
+        layout.addRow("Тема:", self.subject)
+        layout.addRow("Сообщение:", self.body)
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Продолжить")
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("Отмена")
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addRow(buttons)
+
+    def payload(self) -> dict[str, str]:
+        return {
+            "recipient": self.recipient.text().strip(),
+            "subject": self.subject.text().strip(),
+            "body": self.body.toPlainText().strip(),
+        }
+
+
+class CalendarEventDialog(QDialog):
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Новое событие Google Calendar")
+        self.setMinimumWidth(460)
+        layout = QFormLayout(self)
+        self.summary = QLineEdit()
+        self.description = QTextEdit()
+        self.description.setMaximumHeight(90)
+        self.start = QDateTimeEdit(QDateTime.currentDateTime().addSecs(3600))
+        self.end = QDateTimeEdit(QDateTime.currentDateTime().addSecs(7200))
+        for field in (self.start, self.end):
+            field.setCalendarPopup(True)
+            field.setDisplayFormat("dd.MM.yyyy HH:mm")
+        layout.addRow("Название:", self.summary)
+        layout.addRow("Начало:", self.start)
+        layout.addRow("Окончание:", self.end)
+        layout.addRow("Описание:", self.description)
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Продолжить")
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("Отмена")
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addRow(buttons)
+
+    def payload(self) -> dict[str, str]:
+        return {
+            "summary": self.summary.text().strip(),
+            "start": self.start.dateTime().toPython().astimezone().isoformat(),
+            "end": self.end.dateTime().toPython().astimezone().isoformat(),
+            "description": self.description.toPlainText().strip(),
+        }
 
 
 class IntegrationsDialog(QMessageBox):
@@ -474,6 +558,10 @@ class JarvisWindow(QMainWindow):
             return
         self.log(f"> {command}")
         action = integration_action_for(command)
+        if action in {"compose_mail", "compose_event"}:
+            self.open_write_dialog(action)
+            self.command_input.clear()
+            return
         if action:
             if self.integration_worker is not None and self.integration_worker.isRunning():
                 response = "Сэр, предыдущий запрос к подключённому сервису ещё выполняется."
@@ -483,7 +571,7 @@ class JarvisWindow(QMainWindow):
             self.command_input.clear()
             self.status.setText("CONNECTING SERVICES  •  PLEASE WAIT")
             self.log("Обращаюсь к подключённому сервису…")
-            self.integration_worker = IntegrationWorker(action, self)
+            self.integration_worker = IntegrationWorker(action, parent=self)
             self.integration_worker.completed.connect(self.on_integration_completed)
             self.integration_worker.failed.connect(self.on_integration_failed)
             self.integration_worker.start()
@@ -492,6 +580,71 @@ class JarvisWindow(QMainWindow):
         self.log(response)
         self.speech.speak(response)
         self.command_input.clear()
+
+    def open_write_dialog(self, action: str) -> None:
+        if self.integration_worker is not None and self.integration_worker.isRunning():
+            QMessageBox.information(self, "J.A.R.V.I.S", "Дождитесь завершения предыдущего запроса.")
+            return
+        if action == "compose_mail":
+            if not integrations.is_connected("google"):
+                QMessageBox.warning(self, "Gmail", "Сначала подключите Gmail в настройках.")
+                return
+            dialog = EmailComposerDialog(self)
+            if dialog.exec() != QDialog.DialogCode.Accepted:
+                self.log("Создание письма отменено.")
+                return
+            payload = dialog.payload()
+            if not payload["recipient"] or "@" not in payload["recipient"] or not payload["subject"] or not payload["body"]:
+                QMessageBox.warning(self, "Gmail", "Заполните корректного получателя, тему и текст письма.")
+                return
+            preview = (
+                f"Получатель: {payload['recipient']}\\n"
+                f"Тема: {payload['subject']}\\n\\n{payload['body']}"
+            )
+            answer = QMessageBox.question(
+                self, "Подтвердите отправку",
+                "J.A.R.V.I.S отправит это письмо через Gmail:\\n\\n" + preview,
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                self.log("Отправка письма отменена пользователем.")
+                return
+            worker_action = "send_mail"
+        else:
+            if not integrations.is_connected("google"):
+                QMessageBox.warning(self, "Google Calendar", "Сначала подключите Google в настройках.")
+                return
+            dialog = CalendarEventDialog(self)
+            if dialog.exec() != QDialog.DialogCode.Accepted:
+                self.log("Создание события отменено.")
+                return
+            payload = dialog.payload()
+            if not payload["summary"] or payload["end"] <= payload["start"]:
+                QMessageBox.warning(self, "Google Calendar", "Укажите название и корректный интервал времени.")
+                return
+            preview = (
+                f"Событие: {payload['summary']}\\n"
+                f"Начало: {payload['start']}\\nОкончание: {payload['end']}\\n"
+                f"Описание: {payload['description'] or '—'}"
+            )
+            answer = QMessageBox.question(
+                self, "Подтвердите создание события",
+                "J.A.R.V.I.S добавит это событие в основной календарь:\\n\\n" + preview,
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                self.log("Создание события отменено пользователем.")
+                return
+            worker_action = "create_event"
+
+        self.status.setText("UPDATING GOOGLE SERVICES  •  PLEASE WAIT")
+        self.log("Действие подтверждено пользователем. Выполняю запрос…")
+        self.integration_worker = IntegrationWorker(worker_action, payload, self)
+        self.integration_worker.completed.connect(self.on_integration_completed)
+        self.integration_worker.failed.connect(self.on_integration_failed)
+        self.integration_worker.start()
 
     def on_integration_completed(self, title: str, message: str) -> None:
         self.status.setText("SYSTEM STANDBY  •  WAITING FOR JARVIS")
