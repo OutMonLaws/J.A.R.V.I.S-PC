@@ -320,3 +320,13 @@ def test_listener_ignores_audio_during_tts_playback(monkeypatch, tmp_path) -> No
     with pytest.raises(StopIteration):
         next(listener)
     assert recognizer_calls == []
+
+
+def test_aec_float_samples_convert_to_signed_pcm16() -> None:
+    from array import array
+
+    from jarvis_pc.speech import _float_samples_to_pcm16
+
+    converted = array("h")
+    converted.frombytes(_float_samples_to_pcm16((-1.0, -0.5, 0.0, 0.5, 1.0)))
+    assert converted.tolist() == [-32767, -16384, 0, 16384, 32767]
