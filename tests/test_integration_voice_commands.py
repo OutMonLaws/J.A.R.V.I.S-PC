@@ -153,6 +153,7 @@ def test_listener_reopens_microphone_after_temporary_stream_error(
     import types
 
     from jarvis_pc import speech
+    monkeypatch.setitem(sys.modules, "echoff", None)
 
     model_dir = tmp_path / "vosk-model"
     model_dir.mkdir()
@@ -219,6 +220,7 @@ def test_listener_does_not_retry_after_user_stops_it(monkeypatch, tmp_path) -> N
     import types
 
     from jarvis_pc import speech
+    monkeypatch.setitem(sys.modules, "echoff", None)
 
     model_dir = tmp_path / "vosk-model"
     model_dir.mkdir()
@@ -265,6 +267,7 @@ def test_listener_ignores_audio_during_tts_playback(monkeypatch, tmp_path) -> No
     import types
 
     from jarvis_pc import speech
+    monkeypatch.setitem(sys.modules, "echoff", None)
 
     model_dir = tmp_path / "vosk-model"
     model_dir.mkdir()
