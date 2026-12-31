@@ -152,7 +152,7 @@ under the current user's J.A.R.V.I.S data directory and loaded locally; no
 internet connection is required. Version 1 does not install dependencies or
 support nested package files.
 
-Each package is limited to 2 MB per file and 3 MB total when unpacked. Duplicate
+Each package is limited to 2 MB per file and 3 MB total when unpacked. The compressed archive is capped at 4 MB, and installation is limited to five attempts per minute per running J.A.R.V.I.S process. Duplicate
 archive entries, duplicate command phrases, and commands already owned by
 J.A.R.V.I.S or another installed plugin are rejected. This prevents a plugin
 from shadowing built-in commands such as «помощь», «время», or mail/calendar actions.
