@@ -57,9 +57,11 @@ class CommandRouter:
 
 
         browser_aliases = {
-            "chrome": "chrome", "google chrome": "chrome", "хром": "chrome",
-            "гугл хром": "chrome", "yandex": "yandex", "яндекс": "yandex",
-            "яндекс браузер": "yandex", "duckduckgo": "duckduckgo",
+            "chrome": "chrome", "хроме": "chrome", "google chrome": "chrome",
+            "google chrome браузере": "chrome", "гугл хром": "chrome",
+            "гугл хроме": "chrome", "хром": "chrome", "yandex": "yandex",
+            "яндекс": "yandex", "яндекс браузер": "yandex",
+            "яндекс браузере": "yandex", "duckduckgo": "duckduckgo",
             "duck duck go": "duckduckgo", "дакдакго": "duckduckgo",
             "дак дак го": "duckduckgo",
         }
