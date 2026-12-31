@@ -161,6 +161,26 @@ Account integration hardening rejects unknown provider identifiers, validates
 single-recipient email addresses, and caps remote list requests. Windows CI
 also runs `pip-audit --strict` to check installed dependencies against known
 published vulnerability advisories.
+## Browser control
+
+The first supported browsers are Google Chrome, Yandex Browser, and DuckDuckGo
+Browser. J.A.R.V.I.S resolves installed executables through Windows App Paths
+registry entries and known per-user/system installation locations. It launches
+the selected executable with an argument list (never through a shell) and
+accepts only HTTP(S) destinations for browser navigation.
+
+Supported examples:
+
+- «открой Chrome», «открой Яндекс», «открой DuckDuckGo»
+- «открой YouTube в Chrome»
+- «какие браузеры установлены»
+
+Browser detection depends on the executable being discoverable. Microsoft
+Store/MSIX installations of DuckDuckGo may not expose a conventional executable
+path and can therefore be reported as not found; broader package discovery and
+additional browsers are planned for a later stage. Browser playback automation
+and seeking within YouTube are not implemented yet.
+
 ## Design principles
 
 - **Offline-first:** local commands, monitoring, and configured voice processing work without internet.
