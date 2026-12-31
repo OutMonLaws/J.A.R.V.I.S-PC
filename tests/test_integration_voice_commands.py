@@ -1,6 +1,6 @@
 import pytest
 
-from jarvis_pc.app import integration_action_for
+from jarvis_pc.app import integration_action_for, parse_voice_datetime, parse_voice_draft_command
 from jarvis_pc.integrations import IntegrationError, create_calendar_event, send_email
 
 
@@ -63,3 +63,45 @@ def test_calendar_create_rejects_invalid_time_range_before_network_access() -> N
         create_calendar_event(
             "Встреча", "2027-01-01T11:00:00+02:00", "2027-01-01T10:00:00+02:00"
         )
+
+
+
+@pytest.mark.parametrize(
+    ("command", "kind", "expected"),
+    [
+        ("получатель user@example.com", "email", ("recipient", "user@example.com")),
+        ("кому user@example.com", "email", ("recipient", "user@example.com")),
+        ("тема письма Встреча", "email", ("subject", "Встреча")),
+        ("тема Отчёт", "email", ("subject", "Отчёт")),
+        ("текст Добрый день", "email", ("body", "Добрый день")),
+        ("название Планёрка", "event", ("summary", "Планёрка")),
+        ("начало 15.01.2027 10:30", "event", ("start", "15.01.2027 10:30")),
+        ("окончание 15 01 2027 11 30", "event", ("end", "15 01 2027 11 30")),
+        ("описание Обсуждение проекта", "event", ("description", "Обсуждение проекта")),
+    ],
+)
+def test_voice_draft_fields_are_parsed(command, kind, expected) -> None:
+    assert parse_voice_draft_command(command, kind) == expected
+
+
+def test_voice_draft_parser_rejects_unknown_or_empty_fields() -> None:
+    assert parse_voice_draft_command("получатель", "email") is None
+    assert parse_voice_draft_command("удали письмо", "email") is None
+    assert parse_voice_draft_command("начало завтра", "event") == ("start", "завтра")
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["15.01.2027 10:30", "15 01 2027 10 30", "15.01.2027 10 30", "15 01 2027 10:30"],
+)
+def test_voice_datetime_accepts_common_vosk_formats(value) -> None:
+    parsed = parse_voice_datetime(value)
+    assert parsed is not None
+    assert (parsed.day, parsed.month, parsed.year, parsed.hour, parsed.minute) == (
+        15, 1, 2027, 10, 30
+    )
+
+
+def test_voice_datetime_rejects_ambiguous_or_invalid_values() -> None:
+    assert parse_voice_datetime("завтра утром") is None
+    assert parse_voice_datetime("32.01.2027 10:30") is None
