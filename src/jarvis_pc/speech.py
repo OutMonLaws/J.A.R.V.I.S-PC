@@ -56,6 +56,7 @@ def _float_samples_to_pcm16(samples: tuple[float, ...]) -> bytes:
 def listen_continuously(
     stop_event: threading.Event,
     speaking_event: threading.Event | None = None,
+    device_name: str = "",
 ) -> Iterator[tuple[str, str]]:
     """Yield offline voice events using an available Windows input device."""
     try:
@@ -83,19 +84,33 @@ def listen_continuously(
         was_speaking = False
         try:
             devices = sd.query_devices()
-            default_input = sd.default.device[0]
-            candidates = []
-            if default_input is not None and int(default_input) >= 0:
-                candidates.append(int(default_input))
-            candidates.extend(
-                index for index, device in enumerate(devices)
-                if device.get("max_input_channels", 0) > 0 and index not in candidates
-            )
-            device_index = next(
-                (index for index in candidates
-                 if devices[index].get("max_input_channels", 0) > 0),
-                None,
-            )
+            device_index = None
+            if device_name:
+                device_index = next(
+                    (index for index, device in enumerate(devices)
+                     if device.get("name") == device_name
+                     and device.get("max_input_channels", 0) > 0),
+                    None,
+                )
+                if device_index is None:
+                    raise RuntimeError(
+                        f"Выбранный микрофон «{device_name}» не найден. "
+                        "Откройте настройки микрофона и выберите устройство заново."
+                    )
+            else:
+                default_input = sd.default.device[0]
+                candidates = []
+                if default_input is not None and int(default_input) >= 0:
+                    candidates.append(int(default_input))
+                candidates.extend(
+                    index for index, device in enumerate(devices)
+                    if device.get("max_input_channels", 0) > 0 and index not in candidates
+                )
+                device_index = next(
+                    (index for index in candidates
+                     if devices[index].get("max_input_channels", 0) > 0),
+                    None,
+                )
             if device_index is None:
                 raise RuntimeError(
                     "Windows не обнаружила ни одного устройства ввода. "
