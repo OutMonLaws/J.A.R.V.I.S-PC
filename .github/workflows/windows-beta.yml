@@ -31,7 +31,7 @@ jobs:
       - name: Build Windows application and bundle Russian Vosk model
         shell: pwsh
         run: |
-          pyinstaller --noconfirm --clean --noupx --windowed --onedir --name JARVIS --paths src --collect-all PySide6 --collect-all vosk --collect-all sounddevice --collect-all pyttsx3 --collect-all keyring --collect-all googleapiclient --collect-all google_auth_oauthlib src/jarvis_pc/__main__.py
+          pyinstaller --noconfirm --clean --noupx --windowed --onedir --name JARVIS --paths src --collect-binaries vosk --collect-data vosk --collect-data sounddevice --collect-submodules pyttsx3.drivers --collect-submodules keyring.backends --collect-submodules googleapiclient --collect-submodules google_auth_oauthlib src/jarvis_pc/__main__.py
           if (-not (Test-Path "dist/JARVIS/JARVIS.exe")) {
             throw "JARVIS.exe was not created"
           }
