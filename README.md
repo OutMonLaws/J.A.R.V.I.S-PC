@@ -12,7 +12,6 @@ A modular offline-first desktop assistant for Windows 11.
 - Timestamped event log.
 - Continuous offline wake-word detection and command recognition using Vosk.
 - A voice command window automatically returns to wake-word standby after 12 seconds of silence; active partial speech extends the window.
-- WebRTC acoustic echo cancellation (AEC) using synchronized Windows WASAPI speaker-loopback and microphone capture.
 - Local text-to-speech using pyttsx3 and the installed Windows voice.
 - Account connection settings for GitHub, Gmail, and Google Calendar.
 - Installable .jarvisplugin packages with file-picker and drag-and-drop installation, command routing, and plugin removal.
@@ -37,20 +36,7 @@ it switches to full local Russian speech recognition for the next command, then
 returns to wake-word mode. The **ОСТАНОВИТЬ ПРОСЛУШИВАНИЕ** button closes the
 microphone; it can be restarted from the same button.
 
-Audio recognition and echo cancellation are local; no microphone audio is sent to a cloud service.
-The voice extra installs Echoff/WebRTC AEC, which synchronizes the Windows
-speaker loopback reference with microphone capture and removes J.A.R.V.I.S
-playback from the recognition signal while keeping the microphone live. The UI
-first reports AEC calibration and changes to AEC READY only after Echoff reports
-its measured echo-path readiness; starting capture alone is not treated as proof
-that echo cancellation is effective. If Echoff is unavailable, the listener
-falls back to the basic mode that suppresses recognition during TTS playback. If an audio stream fails, the listener reports
-the problem and retries after a short delay. Stopping listening or closing the
-app cancels reconnection. AEC performance depends on the selected devices,
-speaker volume, room acoustics, and correct loopback capture; verify it on the
-target PC before relying on barge-in. Continuous listening uses more power than
-push-to-talk and requires the app to remain running. Windows microphone privacy
-permissions must allow desktop apps to access the microphone.
+Audio recognition and speech output are local; microphone audio is not sent to a cloud service. The current implementation does not include acoustic echo cancellation (AEC), Echoff, WebRTC processing, or AEC calibration. While J.A.R.V.I.S is speaking, recognition is paused; after speech output ends, recognition remains suppressed for 450 ms. This reduces self-triggering but is not equivalent to AEC and does not provide reliable barge-in during playback. If an audio stream fails, the listener reports the problem and retries after a short delay. Stopping listening or closing the app cancels reconnection. Continuous listening uses more power than push-to-talk and requires the app to remain running. Windows microphone privacy permissions must allow desktop apps to access the microphone.
 
 
 ## Account integrations
