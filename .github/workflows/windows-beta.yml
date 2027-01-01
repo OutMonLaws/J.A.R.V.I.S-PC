@@ -30,13 +30,33 @@ jobs:
           python -m pip install -e ".[voice,integrations]"
           python -m pip install pyinstaller
 
-      - name: Build Windows application
+      - name: Build Windows application and bundle Russian Vosk model
         shell: pwsh
         run: |
           pyinstaller --noconfirm --clean --windowed --onedir --name JARVIS --paths src --collect-all PySide6 --collect-all vosk --collect-all sounddevice --collect-all pyttsx3 --collect-all echoff --collect-all keyring --collect-all googleapiclient --collect-all google_auth_oauthlib src/jarvis_pc/__main__.py
           if (-not (Test-Path "dist/JARVIS/JARVIS.exe")) {
             throw "JARVIS.exe was not created"
           }
+
+          $modelArchive = Join-Path $env:RUNNER_TEMP "vosk-model-small-ru-0.22.zip"
+          $modelExtract = Join-Path $env:RUNNER_TEMP "vosk-model-extracted"
+          $modelUrl = "https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip"
+          Invoke-WebRequest -Uri $modelUrl -OutFile $modelArchive
+          Expand-Archive -Path $modelArchive -DestinationPath $modelExtract -Force
+
+          $modelSource = Join-Path $modelExtract "vosk-model-small-ru-0.22"
+          if (-not (Test-Path (Join-Path $modelSource "am"))) {
+            throw "Downloaded Vosk model archive is missing or has an unexpected structure"
+          }
+
+          $modelDestination = "dist/JARVIS/models"
+          New-Item -ItemType Directory -Path $modelDestination -Force | Out-Null
+          Copy-Item -Path $modelSource -Destination $modelDestination -Recurse -Force
+
+          if (-not (Test-Path "dist/JARVIS/models/vosk-model-small-ru-0.22/am")) {
+            throw "Russian Vosk model was not bundled"
+          }
+
           Compress-Archive -Path "dist/JARVIS/*" -DestinationPath "dist/JARVIS-Beta.zip" -Force
 
       - name: Upload beta build
