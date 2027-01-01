@@ -12,7 +12,7 @@ from PySide6.QtCore import QSettings
 
 # Set this after the Cloudflare Worker has been deployed. Environment variable
 # override is useful for local testing and does not require changing source.
-DEFAULT_COUNTER_API_URL = ""
+DEFAULT_COUNTER_API_URL = "https://jarvis-install-counter.outmonlaws-jarvis.workers.dev"
 
 
 def _counter_url() -> str:
