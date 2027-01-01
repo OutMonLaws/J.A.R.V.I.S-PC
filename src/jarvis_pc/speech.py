@@ -8,12 +8,28 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import threading
 import time
 from pathlib import Path
 from typing import Iterator
 
-DEFAULT_MODEL = Path(__file__).resolve().parents[2] / "models" / "vosk-model-small-ru-0.22"
+def _default_model_path() -> Path:
+    """Resolve the model beside a PyInstaller onedir executable or source tree."""
+    if getattr(sys, "frozen", False):
+        candidates = [
+            Path(sys.executable).resolve().parent / "models" / "vosk-model-small-ru-0.22",
+            Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
+            / "models" / "vosk-model-small-ru-0.22",
+        ]
+    else:
+        candidates = [
+            Path(__file__).resolve().parents[2] / "models" / "vosk-model-small-ru-0.22"
+        ]
+    return next((item for item in candidates if item.is_dir()), candidates[0])
+
+
+DEFAULT_MODEL = _default_model_path()
 SAMPLE_RATE = 16_000
 BLOCK_SIZE = 4_000
 WAKE_GRAMMAR = json.dumps(["джарвис", "[unk]"], ensure_ascii=False)
