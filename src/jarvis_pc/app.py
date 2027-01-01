@@ -30,14 +30,15 @@ class WakeWordWorker(QThread):
     event_received = Signal(str, str)
     failed = Signal(str)
 
-    def __init__(self, speaking_event: threading.Event | None = None, parent=None) -> None:
+    def __init__(self, speaking_event: threading.Event | None = None, device_name: str = "", parent=None) -> None:
         super().__init__(parent)
         self.stop_event = threading.Event()
         self.speaking_event = speaking_event
+        self.device_name = device_name
 
     def run(self) -> None:
         try:
-            for event, value in listen_continuously(self.stop_event, self.speaking_event):
+            for event, value in listen_continuously(self.stop_event, self.speaking_event, self.device_name):
                 if self.stop_event.is_set():
                     break
                 self.event_received.emit(event, value)
@@ -542,6 +543,88 @@ class BrowserSettingsDialog(QDialog):
         self.accept()
 
 
+class MicrophoneSettingsDialog(QDialog):
+    """Select and test the input device used by offline voice recognition."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Настройки микрофона")
+        self.setMinimumWidth(520)
+        self.settings = QSettings("OutMonLaws", "JARVIS-PC")
+        layout = QFormLayout(self)
+        self.device_choice = QComboBox()
+        self.device_choice.setMinimumContentsLength(38)
+        self.status = QLabel("Выберите устройство ввода.")
+        self.status.setWordWrap(True)
+        self.refresh_devices()
+        layout.addRow("Устройство ввода:", self.device_choice)
+        layout.addRow("Состояние:", self.status)
+        refresh = QPushButton("ОБНОВИТЬ СПИСОК")
+        refresh.clicked.connect(self.refresh_devices)
+        test = QPushButton("ПРОВЕРИТЬ МИКРОФОН")
+        test.clicked.connect(self.test_device)
+        row = QHBoxLayout()
+        row.addWidget(refresh)
+        row.addWidget(test)
+        layout.addRow(row)
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.accepted.connect(self.save)
+        buttons.rejected.connect(self.reject)
+        layout.addRow(buttons)
+
+    def refresh_devices(self) -> None:
+        self.device_choice.clear()
+        self.device_choice.addItem("Системное устройство по умолчанию", "")
+        try:
+            import sounddevice as sd
+            devices = sd.query_devices()
+            for index, device in enumerate(devices):
+                if int(device.get("max_input_channels", 0)) > 0:
+                    name = str(device.get("name", f"Устройство {index}"))
+                    self.device_choice.addItem(
+                        f"{name}  (входов: {device['max_input_channels']}, ID: {index})",
+                        name,
+                    )
+            saved = str(self.settings.value("audio/input_device", "") or "")
+            selected = self.device_choice.findData(saved)
+            self.device_choice.setCurrentIndex(max(0, selected))
+            self.status.setText(
+                f"Найдено устройств ввода: {self.device_choice.count() - 1}."
+            )
+        except Exception as exc:
+            self.status.setText(f"Не удалось получить список устройств: {exc}")
+
+    def test_device(self) -> None:
+        try:
+            import sounddevice as sd
+            name = self.device_choice.currentData()
+            devices = sd.query_devices()
+            device_index = None
+            if name:
+                device_index = next(
+                    (i for i, item in enumerate(devices)
+                     if item.get("name") == name and item.get("max_input_channels", 0) > 0),
+                    None,
+                )
+                if device_index is None:
+                    raise RuntimeError("Выбранное устройство больше не найдено.")
+            with sd.RawInputStream(
+                device=device_index, samplerate=16_000, blocksize=2_000,
+                dtype="int16", channels=1,
+            ):
+                pass
+            self.status.setText("Устройство успешно открылось. Входной аудиопоток доступен.")
+        except Exception as exc:
+            self.status.setText(f"Проверка не пройдена: {exc}")
+
+    def save(self) -> None:
+        self.settings.setValue("audio/input_device", self.device_choice.currentData() or "")
+        self.settings.sync()
+        self.accept()
+
+
 class JarvisWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
@@ -658,6 +741,14 @@ class JarvisWindow(QMainWindow):
             "QPushButton:hover { background: #204d6b; }"
         )
 
+        self.microphone_settings_button = QPushButton("НАСТРОЙКИ МИКРОФОНА")
+        self.microphone_settings_button.clicked.connect(self.open_microphone_settings)
+        self.microphone_settings_button.setStyleSheet(
+            "QPushButton { background: #14283a; color: #bce7ff; border: 1px solid #347eae; "
+            "border-radius: 9px; padding: 10px 16px; font-weight: 600; }"
+            "QPushButton:hover { background: #204d6b; }"
+        )
+
         self.listener_button = QPushButton("ОСТАНОВИТЬ ПРОСЛУШИВАНИЕ")
         self.listener_button.clicked.connect(self.toggle_listener)
         self.listener_button.setStyleSheet(
@@ -686,6 +777,7 @@ class JarvisWindow(QMainWindow):
         layout.addWidget(self.plugins_button)
         layout.addWidget(self.integrations_button)
         layout.addWidget(self.browser_settings_button)
+        layout.addWidget(self.microphone_settings_button)
         layout.addWidget(self.listener_button)
         layout.addWidget(terminal_title)
         layout.addWidget(self.terminal)
@@ -740,6 +832,17 @@ class JarvisWindow(QMainWindow):
         dialog = IntegrationsDialog(self)
         dialog.exec()
 
+    def open_microphone_settings(self) -> None:
+        was_running = self.listener is not None and self.listener.isRunning()
+        if was_running:
+            self.stop_listener()
+        dialog = MicrophoneSettingsDialog(self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            selected = str(QSettings('OutMonLaws', 'JARVIS-PC').value('audio/input_device', '') or '')
+            self.log(f"Выбран микрофон: {selected or 'системный по умолчанию'}.")
+        if was_running:
+            self.start_listener()
+
     def update_metrics(self) -> None:
         snapshot = self.monitor.sample()
         self.metric_values["CPU"].setText(f"{snapshot.cpu_percent:.0f} %")
@@ -770,7 +873,8 @@ class JarvisWindow(QMainWindow):
     def start_listener(self) -> None:
         if self.listener is not None and self.listener.isRunning():
             return
-        self.listener = WakeWordWorker(self.speech.speaking_event, self)
+        device_name = str(QSettings('OutMonLaws', 'JARVIS-PC').value('audio/input_device', '') or '')
+        self.listener = WakeWordWorker(self.speech.speaking_event, device_name, self)
         self.listener.event_received.connect(self.on_listener_event)
         self.listener.failed.connect(self.on_listener_failed)
         self.listener.finished.connect(self.on_listener_finished)
