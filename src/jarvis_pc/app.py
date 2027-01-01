@@ -1159,6 +1159,8 @@ class JarvisWindow(QMainWindow):
             event.ignore()
             for worker in workers:
                 worker.finished.connect(self._finish_close)
+            # Cover a worker that exited between the initial check and signal hookup.
+            self._finish_close()
             return
 
         event.accept()
