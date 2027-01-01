@@ -77,10 +77,17 @@ jobs:
             throw "Microsoft Defender command-line scanner was not found; refusing to publish an unscanned beta."
           }
 
-          Write-Host "Scanning dist/JARVIS with Microsoft Defender..."
-          & $mpCmd -Scan -ScanType 3 -File (Resolve-Path "dist/JARVIS").Path -DisableRemediation
+          Write-Host "Updating Microsoft Defender security intelligence..."
+          & $mpCmd -SignatureUpdate
           if ($LASTEXITCODE -ne 0) {
-            throw "Microsoft Defender scan failed or reported a detection (exit code: $LASTEXITCODE)."
+            throw "Microsoft Defender security intelligence update failed (exit code: $LASTEXITCODE)."
+          }
+
+          Write-Host "Scanning dist/JARVIS with current Microsoft Defender signatures..."
+          & $mpCmd -Scan -ScanType 3 -File (Resolve-Path "dist/JARVIS").Path -DisableRemediation
+          $scanExitCode = $LASTEXITCODE
+          if ($scanExitCode -ne 0) {
+            throw "Microsoft Defender scan failed, found a detection, or could not complete (exit code: $scanExitCode). Beta artifact will not be published."
           }
 
       - name: Upload beta build
