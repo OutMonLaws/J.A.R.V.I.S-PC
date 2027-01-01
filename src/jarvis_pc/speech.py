@@ -53,127 +53,11 @@ def _float_samples_to_pcm16(samples: tuple[float, ...]) -> bytes:
     return pcm.tobytes()
 
 
-def _listen_with_aec(model, stop_event: threading.Event) -> Iterator[tuple[str, str]]:
-    """Capture synchronized speaker reference + microphone and feed cleaned PCM to Vosk."""
-    import queue
-    from vosk import KaldiRecognizer
-    from echoff import AecCapture, AecConfig
-
-    frames: queue.Queue = queue.Queue(maxsize=25)
-
-    def enqueue_frame(frame) -> None:
-        # Never block Echoff's real-time pairing thread on a slow recognizer.
-        try:
-            frames.put_nowait(frame)
-        except queue.Full:
-            try:
-                frames.get_nowait()
-            except queue.Empty:
-                pass
-            try:
-                frames.put_nowait(frame)
-            except queue.Full:
-                pass
-
-    while not stop_event.is_set():
-        while not frames.empty():
-            try:
-                frames.get_nowait()
-            except queue.Empty:
-                break
-        capture = AecCapture(
-            AecConfig(stream_delay_ms=50, noise_suppression=True),
-            on_frame=enqueue_frame,
-            console_diagnostics=False,
-        )
-        try:
-            capture.start()
-            yield ("aec_starting", "WebRTC AEC запущен. Проверяю синхронизацию аудиопотоков.")
-            wake_recognizer = None
-            command_recognizer = None
-            awaiting_command = False
-            command_deadline = 0.0
-            readiness_reported = False
-            while not stop_event.is_set():
-                capture.raise_if_failed()
-                try:
-                    frame = frames.get(timeout=0.1)
-                except queue.Empty:
-                    continue
-                if not frame.microphone_present:
-                    continue
-                state = getattr(frame, "state", None)
-                if state is not None and state.echo_path_ready and not readiness_reported:
-                    readiness_reported = True
-                    suppression = state.echo_suppression_db
-                    detail = (
-                        f" Подавление эха: {suppression:.1f} дБ."
-                        if suppression is not None else ""
-                    )
-                    yield ("aec_ready", "AEC подтвердил готовность эхоканала." + detail)
-                audio = _float_samples_to_pcm16(frame.microphone_clean)
-                if not awaiting_command:
-                    if wake_recognizer is None:
-                        wake_recognizer = KaldiRecognizer(model, 48_000, WAKE_GRAMMAR)
-                    partial = json.loads(wake_recognizer.PartialResult()).get(
-                        "partial", ""
-                    ).lower()
-                    complete = wake_recognizer.AcceptWaveform(audio)
-                    heard = ""
-                    if complete:
-                        heard = json.loads(wake_recognizer.Result()).get(
-                            "text", ""
-                        ).lower()
-                    if "джарвис" in partial or "джарвис" in heard:
-                        awaiting_command = True
-                        command_deadline = time.monotonic() + COMMAND_TIMEOUT
-                        command_recognizer = KaldiRecognizer(model, 48_000)
-                        yield ("wake", "Слушаю команду.")
-                    continue
-
-                if command_recognizer is not None:
-                    partial_command = json.loads(
-                        command_recognizer.PartialResult()
-                    ).get("partial", "").strip()
-                    if partial_command:
-                        command_deadline = time.monotonic() + COMMAND_TIMEOUT
-                    if command_deadline_expired(command_deadline):
-                        awaiting_command = False
-                        command_deadline = 0.0
-                        command_recognizer = None
-                        wake_recognizer = KaldiRecognizer(model, 48_000, WAKE_GRAMMAR)
-                        yield ("timeout", "Время ожидания команды истекло.")
-                        continue
-                    if command_recognizer.AcceptWaveform(audio):
-                        command = str(
-                            json.loads(command_recognizer.Result()).get("text", "")
-                        ).strip()
-                        if command:
-                            yield ("command", command)
-                        else:
-                            yield ("empty", "Команда не распознана.")
-                        awaiting_command = False
-                        command_deadline = 0.0
-                        command_recognizer = None
-                        wake_recognizer = KaldiRecognizer(model, 48_000, WAKE_GRAMMAR)
-        except Exception as exc:
-            if stop_event.is_set():
-                break
-            yield ("audio_error", f"AEC/микрофон: {audio_error_message(exc)}")
-            if stop_event.wait(RECONNECT_DELAY):
-                break
-        finally:
-            try:
-                capture.stop()
-            except Exception:
-                pass
-
-
 def listen_continuously(
     stop_event: threading.Event,
     speaking_event: threading.Event | None = None,
 ) -> Iterator[tuple[str, str]]:
-    """Yield voice events, preferring WebRTC AEC and falling back to TTS gating."""
+    """Yield offline voice events using an available Windows input device."""
     try:
         import sounddevice as sd
         from vosk import KaldiRecognizer, Model
@@ -190,16 +74,6 @@ def listen_continuously(
         )
 
     model = Model(str(model_path))
-    try:
-        import echoff  # noqa: F401
-    except ImportError:
-        # Keep basic wake-word recognition available if the optional AEC extra
-        # was not installed. This path suppresses recognition during TTS.
-        pass
-    else:
-        yield from _listen_with_aec(model, stop_event)
-        return
-
     while not stop_event.is_set():
         wake_recognizer = KaldiRecognizer(model, SAMPLE_RATE, WAKE_GRAMMAR)
         command_recognizer = None
@@ -208,7 +82,27 @@ def listen_continuously(
         suppress_until = 0.0
         was_speaking = False
         try:
+            devices = sd.query_devices()
+            default_input = sd.default.device[0]
+            candidates = []
+            if default_input is not None and int(default_input) >= 0:
+                candidates.append(int(default_input))
+            candidates.extend(
+                index for index, device in enumerate(devices)
+                if device.get("max_input_channels", 0) > 0 and index not in candidates
+            )
+            device_index = next(
+                (index for index in candidates
+                 if devices[index].get("max_input_channels", 0) > 0),
+                None,
+            )
+            if device_index is None:
+                raise RuntimeError(
+                    "Windows не обнаружила ни одного устройства ввода. "
+                    "Подключите микрофон и проверьте разрешения конфиденциальности."
+                )
             with sd.RawInputStream(
+                device=device_index,
                 samplerate=SAMPLE_RATE,
                 blocksize=BLOCK_SIZE,
                 dtype="int16",
