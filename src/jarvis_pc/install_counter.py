@@ -48,8 +48,9 @@ def record_first_launch() -> None:
         try:
             with urllib.request.urlopen(request, timeout=5) as response:
                 if response.status == 200:
-                    settings.setValue("install_counter/accepted", True)
-                    settings.sync()
+                    accepted_settings = QSettings("OutMonLaws", "JARVIS-PC")
+                    accepted_settings.setValue("install_counter/accepted", True)
+                    accepted_settings.sync()
         except (urllib.error.URLError, TimeoutError, OSError, ValueError):
             # Retry on a later launch with the same UUID. The API is idempotent.
             return
