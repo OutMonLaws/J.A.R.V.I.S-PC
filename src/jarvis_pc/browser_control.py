@@ -332,11 +332,11 @@ def control_browser(browser: str, action: str, text: str | None = None) -> str:
             _send_text(text, hwnd)
             return "Ищу указанный текст на текущей странице."
         if action == "type_text":
-            _send_text(text)
+            _send_text(text, hwnd)
             return "Ввёл текст в активное поле. Ничего не отправлял."
+        _send_hotkey(hwnd, *shortcuts[action])
     except OSError:
-        return "Windows не смогла безопасно передать текст браузеру."
-    _send_hotkey(hwnd, *shortcuts[action])
+        return "Windows не смогла безопасно передать команду браузеру."
     labels = {
         "back": "Возвращаюсь на предыдущую страницу.",
         "forward": "Перехожу на следующую страницу.",
