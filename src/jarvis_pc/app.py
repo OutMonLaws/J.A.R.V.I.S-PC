@@ -731,7 +731,7 @@ class JarvisWindow(QMainWindow):
         self.metric_values: dict[str, QLabel] = {}
         for index, (name, initial) in enumerate([
             ("CPU", "— %"), ("RAM", "— %"), ("DOWNLOAD", "— Mbps"), ("UPLOAD", "— Mbps"),
-            ("PING", "— ms")
+            ("PING", "— ms"), ("JARVIS RAM", "— MB")
         ]):
             tile = QWidget()
             tile.setStyleSheet(
@@ -877,6 +877,7 @@ class JarvisWindow(QMainWindow):
         )
         self.metric_values["DOWNLOAD"].setText(f"{snapshot.download_mbps:.2f} Mbps")
         self.metric_values["UPLOAD"].setText(f"{snapshot.upload_mbps:.2f} Mbps")
+        self.metric_values["JARVIS RAM"].setText(f"{snapshot.process_rss_mb:,} MB")
 
     def update_ping(self, latency: float) -> None:
         self.metric_values["PING"].setText(
