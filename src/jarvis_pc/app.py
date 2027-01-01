@@ -704,7 +704,7 @@ class JarvisWindow(QMainWindow):
         self.status = QLabel("SYSTEM STARTING  •  OFFLINE MODE")
         self.status.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.status.setStyleSheet("font-size: 11px; letter-spacing: 2px; color: #91a9c0;")
-        self.core = CoreWidget()
+        self.core = CoreWidget(self)
         self.core.setFixedSize(240, 240)
 
         self.core_button = QPushButton("АКТИВИРОВАТЬ ЯДРО")
@@ -733,7 +733,7 @@ class JarvisWindow(QMainWindow):
             ("CPU", "— %"), ("RAM", "— %"), ("DOWNLOAD", "— Mbps"), ("UPLOAD", "— Mbps"),
             ("PING", "— ms"), ("JARVIS RAM", "— MB")
         ]):
-            tile = QWidget()
+            tile = QWidget(root)
             tile.setStyleSheet(
                 "background: #101f2e; border: 1px solid #29445d; border-radius: 9px;"
             )
