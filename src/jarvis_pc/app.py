@@ -24,6 +24,7 @@ from jarvis_pc.core_widget import CoreWidget
 from jarvis_pc import integrations
 from jarvis_pc.speech import SpeechOutput, listen_continuously
 from jarvis_pc.system_monitor import SystemMonitor
+from jarvis_pc.install_counter import record_first_launch
 
 
 class WakeWordWorker(QThread):
@@ -690,6 +691,7 @@ class JarvisWindow(QMainWindow):
         self.active_voice_kind: str | None = None
         self.ping_worker = PingWorker(self)
         self._closing = False
+        record_first_launch()
 
         root = QWidget(self)
         layout = QVBoxLayout(root)
