@@ -23,6 +23,7 @@ class SystemMonitor:
     """Samples CPU, memory, and network throughput without network requests."""
 
     def __init__(self) -> None:
+        self._process = psutil.Process()
         self._last_time = monotonic()
         counters = psutil.net_io_counters()
         self._last_sent = counters.bytes_sent
@@ -48,5 +49,5 @@ class SystemMonitor:
             ram_total_mb=memory.total // (1024 * 1024),
             download_mbps=(download * 8) / elapsed / 1_000_000,
             upload_mbps=(upload * 8) / elapsed / 1_000_000,
-            process_rss_mb=psutil.Process().memory_info().rss // (1024 * 1024),
+            process_rss_mb=self._process.memory_info().rss // (1024 * 1024),
         )
