@@ -630,6 +630,44 @@ class MicrophoneSettingsDialog(QDialog):
         self.accept()
 
 
+class JarvisSettingsDialog(QDialog):
+    """Centralized entry point for all assistant configuration."""
+
+    def __init__(self, parent: "JarvisWindow") -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Настройки J.A.R.V.I.S")
+        self.setMinimumWidth(520)
+        layout = QVBoxLayout(self)
+        title = QLabel("НАСТРОЙКИ J.A.R.V.I.S")
+        title.setStyleSheet("font-size: 19px; font-weight: 600; color: #9bd6ff;")
+        subtitle = QLabel("Все параметры ассистента собраны в одном месте.")
+        subtitle.setStyleSheet("color: #91a9c0;")
+        layout.addWidget(title)
+        layout.addWidget(subtitle)
+
+        sections = [
+            ("МИКРОФОН", "Выбор устройства ввода и проверка аудиосигнала", parent.open_microphone_settings),
+            ("БРАУЗЕР", "Выбор браузера, который будет открывать J.A.R.V.I.S", parent.open_browser_settings),
+            ("ПОДКЛЮЧЕНИЯ", "Настройка GitHub, Gmail и Google Calendar", parent.open_integrations),
+        ]
+        for heading, description, callback in sections:
+            button = QPushButton(heading)
+            button.setStyleSheet(
+                "QPushButton { background: #14283a; color: #bce7ff; border: 1px solid #347eae; "
+                "border-radius: 9px; padding: 11px 16px; font-weight: 600; text-align: left; }"
+                "QPushButton:hover { background: #204d6b; }"
+            )
+            detail = QLabel(description)
+            detail.setStyleSheet("color: #91a9c0; font-size: 11px; padding-left: 5px;")
+            button.clicked.connect(callback)
+            layout.addWidget(button)
+            layout.addWidget(detail)
+
+        close_button = QPushButton("ЗАКРЫТЬ")
+        close_button.clicked.connect(self.accept)
+        layout.addWidget(close_button)
+
+
 class JarvisWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
@@ -724,34 +762,19 @@ class JarvisWindow(QMainWindow):
         command_row.addWidget(self.command_input, 1)
         command_row.addWidget(self.send_button)
 
+        self.settings_button = QPushButton("НАСТРОЙКИ J.A.R.V.I.S")
+        self.settings_button.clicked.connect(self.open_settings)
+        self.settings_button.setStyleSheet(
+            "QPushButton { background: #173b55; color: #d8f1ff; border: 1px solid #4a9acb; "
+            "border-radius: 9px; padding: 12px 16px; font-weight: 700; }"
+            "QPushButton:hover { background: #205778; }"
+        )
+
         self.plugins_button = QPushButton("УПРАВЛЕНИЕ ПЛАГИНАМИ  •  УСТАНОВИТЬ ФАЙЛ")
         self.plugins_button.clicked.connect(self.open_plugins)
         self.plugins_button.setStyleSheet(
             "QPushButton { background: #14283a; color: #bce7ff; border: 1px solid #347eae; "
             "border-radius: 9px; padding: 10px 16px; font-weight: 600; }"
-        )
-
-        self.browser_settings_button = QPushButton("НАСТРОЙКИ БРАУЗЕРА")
-        self.browser_settings_button.clicked.connect(self.open_browser_settings)
-        self.browser_settings_button.setStyleSheet(
-            "QPushButton { background: #14283a; color: #bce7ff; border: 1px solid #347eae; "
-            "border-radius: 9px; padding: 10px 16px; font-weight: 600; }"
-        )
-
-        self.integrations_button = QPushButton("ПОДКЛЮЧЕНИЯ: GITHUB / GMAIL / CALENDAR")
-        self.integrations_button.clicked.connect(self.open_integrations)
-        self.integrations_button.setStyleSheet(
-            "QPushButton { background: #14283a; color: #bce7ff; border: 1px solid #347eae; "
-            "border-radius: 9px; padding: 10px 16px; font-weight: 600; }"
-            "QPushButton:hover { background: #204d6b; }"
-        )
-
-        self.microphone_settings_button = QPushButton("НАСТРОЙКИ МИКРОФОНА")
-        self.microphone_settings_button.clicked.connect(self.open_microphone_settings)
-        self.microphone_settings_button.setStyleSheet(
-            "QPushButton { background: #14283a; color: #bce7ff; border: 1px solid #347eae; "
-            "border-radius: 9px; padding: 10px 16px; font-weight: 600; }"
-            "QPushButton:hover { background: #204d6b; }"
         )
 
         self.listener_button = QPushButton("ОСТАНОВИТЬ ПРОСЛУШИВАНИЕ")
@@ -779,10 +802,8 @@ class JarvisWindow(QMainWindow):
         layout.addWidget(metrics_title)
         layout.addLayout(metrics_grid)
         layout.addLayout(command_row)
+        layout.addWidget(self.settings_button)
         layout.addWidget(self.plugins_button)
-        layout.addWidget(self.integrations_button)
-        layout.addWidget(self.browser_settings_button)
-        layout.addWidget(self.microphone_settings_button)
         layout.addWidget(self.listener_button)
         layout.addWidget(terminal_title)
         layout.addWidget(self.terminal)
@@ -804,6 +825,9 @@ class JarvisWindow(QMainWindow):
         self.ping_worker.start()
         QTimer.singleShot(0, self.showMaximized)
         QTimer.singleShot(900, self.start_listener)
+
+    def open_settings(self) -> None:
+        JarvisSettingsDialog(self).exec()
 
     def open_plugins(self) -> None:
         PluginsDialog(self.plugin_manager, self).exec()
