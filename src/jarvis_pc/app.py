@@ -649,6 +649,7 @@ class JarvisSettingsDialog(QDialog):
             ("МИКРОФОН", "Выбор устройства ввода и проверка аудиосигнала", parent.open_microphone_settings),
             ("БРАУЗЕР", "Выбор браузера, который будет открывать J.A.R.V.I.S", parent.open_browser_settings),
             ("ПОДКЛЮЧЕНИЯ", "Настройка GitHub, Gmail и Google Calendar", parent.open_integrations),
+            ("ПЛАГИНЫ", "Установка .jarvisplugin, просмотр и удаление установленных плагинов", parent.open_plugins),
         ]
         for heading, description, callback in sections:
             button = QPushButton(heading)
@@ -770,13 +771,6 @@ class JarvisWindow(QMainWindow):
             "QPushButton:hover { background: #205778; }"
         )
 
-        self.plugins_button = QPushButton("УПРАВЛЕНИЕ ПЛАГИНАМИ  •  УСТАНОВИТЬ ФАЙЛ")
-        self.plugins_button.clicked.connect(self.open_plugins)
-        self.plugins_button.setStyleSheet(
-            "QPushButton { background: #14283a; color: #bce7ff; border: 1px solid #347eae; "
-            "border-radius: 9px; padding: 10px 16px; font-weight: 600; }"
-        )
-
         self.listener_button = QPushButton("ОСТАНОВИТЬ ПРОСЛУШИВАНИЕ")
         self.listener_button.clicked.connect(self.toggle_listener)
         self.listener_button.setStyleSheet(
@@ -803,7 +797,6 @@ class JarvisWindow(QMainWindow):
         layout.addLayout(metrics_grid)
         layout.addLayout(command_row)
         layout.addWidget(self.settings_button)
-        layout.addWidget(self.plugins_button)
         layout.addWidget(self.listener_button)
         layout.addWidget(terminal_title)
         layout.addWidget(self.terminal)
