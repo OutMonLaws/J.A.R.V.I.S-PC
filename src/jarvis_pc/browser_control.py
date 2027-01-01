@@ -239,18 +239,20 @@ def _find_browser_window(browser: str) -> int | None:
     return found[0] if found else None
 
 
-def _send_hotkey(*keys: int) -> None:
+def _send_hotkey(expected_hwnd: int, *keys: int) -> None:
     """Send a short virtual-key chord to the foreground window."""
     import ctypes
 
     user32 = ctypes.windll.user32
+    if user32.GetForegroundWindow() != expected_hwnd or not user32.IsWindow(expected_hwnd):
+        raise OSError("Фокус окна браузера изменился.")
     for key in keys:
         user32.keybd_event(key, 0, 0, 0)
     for key in reversed(keys):
         user32.keybd_event(key, 0, 0x0002, 0)
 
 
-def _send_text(value: str) -> None:
+def _send_text(value: str, expected_hwnd: int) -> None:
     """Type Unicode text into the focused control using paired SendInput events."""
     import ctypes
     from ctypes import wintypes
@@ -278,6 +280,8 @@ def _send_text(value: str) -> None:
         down = Input(type=1, ki=KeyboardInput(0, code_unit, 0x0004, 0, 0))
         up = Input(type=1, ki=KeyboardInput(0, code_unit, 0x0004 | 0x0002, 0, 0))
         events = (Input * 2)(down, up)
+        if user32.GetForegroundWindow() != expected_hwnd or not user32.IsWindow(expected_hwnd):
+            raise OSError("Фокус окна браузера изменился; ввод остановлен.")
         if user32.SendInput(2, events, ctypes.sizeof(Input)) != 2:
             raise OSError("Windows не приняла все события ввода текста.")
 
@@ -324,15 +328,15 @@ def control_browser(browser: str, action: str, text: str | None = None) -> str:
         return "Не удалось активировать окно выбранного браузера."
     try:
         if action == "find_text":
-            _send_hotkey(*shortcuts["find"])
-            _send_text(text)
+            _send_hotkey(hwnd, *shortcuts["find"])
+            _send_text(text, hwnd)
             return "Ищу указанный текст на текущей странице."
         if action == "type_text":
             _send_text(text)
             return "Ввёл текст в активное поле. Ничего не отправлял."
     except OSError:
         return "Windows не смогла безопасно передать текст браузеру."
-    _send_hotkey(*shortcuts[action])
+    _send_hotkey(hwnd, *shortcuts[action])
     labels = {
         "back": "Возвращаюсь на предыдущую страницу.",
         "forward": "Перехожу на следующую страницу.",
