@@ -9,3 +9,4 @@ def test_system_monitor_returns_valid_percentages_and_speeds() -> None:
     assert snapshot.ram_total_mb >= snapshot.ram_used_mb
     assert snapshot.download_mbps >= 0
     assert snapshot.upload_mbps >= 0
+    assert snapshot.process_rss_mb > 0
