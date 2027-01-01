@@ -83,17 +83,29 @@ jobs:
             throw "Microsoft Defender security intelligence update failed (exit code: $LASTEXITCODE)."
           }
 
-          Write-Host "Scanning dist/JARVIS with current Microsoft Defender signatures..."
-          & $mpCmd -Scan -ScanType 3 -File (Resolve-Path "dist/JARVIS").Path -DisableRemediation
-          $scanExitCode = $LASTEXITCODE
-          if ($scanExitCode -ne 0) {
-            throw "Microsoft Defender scan failed, found a detection, or could not complete (exit code: $scanExitCode). Beta artifact will not be published."
+          foreach ($target in @("dist/JARVIS", "dist/JARVIS-Beta.zip")) {
+            Write-Host "Scanning $target with current Microsoft Defender signatures..."
+            & $mpCmd -Scan -ScanType 3 -File (Resolve-Path $target).Path -DisableRemediation
+            $scanExitCode = $LASTEXITCODE
+            if ($scanExitCode -ne 0) {
+              throw "Microsoft Defender scan failed, found a detection, or could not complete for $target (exit code: $scanExitCode). Beta artifact will not be published."
+            }
           }
 
-      - name: Upload beta build
+      - name: Generate SHA-256 checksum
+        shell: pwsh
+        run: |
+          $archive = "dist/JARVIS-Beta.zip"
+          $hash = (Get-FileHash -Path $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  JARVIS-Beta.zip" | Set-Content -Path "dist/JARVIS-Beta.zip.sha256" -Encoding ascii
+          Write-Host "SHA-256: $hash"
+
+      - name: Upload beta build and checksum
         uses: actions/upload-artifact@v4
         with:
           name: JARVIS-Windows-Beta
-          path: dist/JARVIS-Beta.zip
+          path: |
+            dist/JARVIS-Beta.zip
+            dist/JARVIS-Beta.zip.sha256
           if-no-files-found: error
           retention-days: 14
