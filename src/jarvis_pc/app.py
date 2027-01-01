@@ -689,6 +689,7 @@ class JarvisWindow(QMainWindow):
         self.active_voice_dialog: QDialog | None = None
         self.active_voice_kind: str | None = None
         self.ping_worker = PingWorker(self)
+        self._closing = False
 
         root = QWidget(self)
         layout = QVBoxLayout(root)
@@ -1137,12 +1138,37 @@ class JarvisWindow(QMainWindow):
         QMessageBox.warning(self, "Ошибка подключения", error)
 
     def closeEvent(self, event) -> None:
-        if self.listener is not None and self.listener.isRunning():
+        if self._closing:
+            event.accept()
+            return
+
+        workers = [
+            worker for worker in (self.listener, self.ping_worker, self.integration_worker)
+            if worker is not None and worker.isRunning()
+        ]
+        if self.listener is not None:
             self.listener.stop()
-            self.listener.wait(3000)
         self.ping_worker.stop()
-        self.ping_worker.wait(3000)
-        super().closeEvent(event)
+
+        if workers:
+            # Never destroy a running QThread. Audio reads and network requests
+            # may outlive a short UI shutdown timeout, so finish asynchronously.
+            self._closing = True
+            self.status.setText("SHUTTING DOWN  •  WAITING FOR BACKGROUND TASKS")
+            self.setEnabled(False)
+            event.ignore()
+            for worker in workers:
+                worker.finished.connect(self._finish_close)
+            return
+
+        event.accept()
+
+    def _finish_close(self) -> None:
+        workers = (self.listener, self.ping_worker, self.integration_worker)
+        if any(worker is not None and worker.isRunning() for worker in workers):
+            return
+        self._closing = False
+        self.close()
 
     def log(self, message: str) -> None:
         timestamp = datetime.now().astimezone().strftime("%H:%M:%S")
