@@ -147,6 +147,10 @@ Account integration hardening rejects unknown provider identifiers, validates
 single-recipient email addresses, and caps remote list requests. Windows CI
 also runs `pip-audit --strict` to check installed dependencies against known
 published vulnerability advisories.
+## Anonymous installation counter
+
+The Windows client contains an optional first-launch counter integration. Once the Cloudflare Worker has been deployed, set `JARVIS_INSTALL_COUNTER_URL` to its base URL (or set `DEFAULT_COUNTER_API_URL` in `src/jarvis_pc/install_counter.py`). The client sends a single idempotent event in a background thread; failed requests are retried on a later launch. A random UUIDv4 is stored in the current user's J.A.R.V.I.S settings and only its SHA-256 hash is stored by the API. No hostname, account name, hardware ID, or client IP is sent in the event payload. Until an API URL is configured, the integration remains disabled and does not affect startup.
+
 ## Browser control
 
 The first supported browsers are Google Chrome, Yandex Browser, and DuckDuckGo
