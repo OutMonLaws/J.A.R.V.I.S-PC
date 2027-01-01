@@ -57,6 +57,32 @@ jobs:
 
           Compress-Archive -Path "dist/JARVIS/*" -DestinationPath "dist/JARVIS-Beta.zip" -Force
 
+      - name: Scan packaged application with Microsoft Defender
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $platformRoot = Join-Path $env:ProgramData "Microsoft/Windows Defender/Platform"
+          $mpCmd = Get-ChildItem -Path $platformRoot -Filter "MpCmdRun.exe" -Recurse -ErrorAction SilentlyContinue |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1 -ExpandProperty FullName
+
+          if (-not $mpCmd) {
+            $fallback = Join-Path $env:ProgramFiles "Windows Defender/MpCmdRun.exe"
+            if (Test-Path $fallback) {
+              $mpCmd = $fallback
+            }
+          }
+
+          if (-not $mpCmd) {
+            throw "Microsoft Defender command-line scanner was not found; refusing to publish an unscanned beta."
+          }
+
+          Write-Host "Scanning dist/JARVIS with Microsoft Defender..."
+          & $mpCmd -Scan -ScanType 3 -File (Resolve-Path "dist/JARVIS").Path -DisableRemediation
+          if ($LASTEXITCODE -ne 0) {
+            throw "Microsoft Defender scan failed or reported a detection (exit code: $LASTEXITCODE)."
+          }
+
       - name: Upload beta build
         uses: actions/upload-artifact@v4
         with:
