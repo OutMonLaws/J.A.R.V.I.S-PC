@@ -14,7 +14,7 @@ from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QDateTimeEdit, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
     QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QInputDialog,
-    QMessageBox, QPushButton, QTextEdit, QVBoxLayout, QWidget,
+    QMessageBox, QPushButton, QScrollArea, QTextEdit, QVBoxLayout, QWidget,
 )
 
 from jarvis_pc.commands import CommandRouter
@@ -549,8 +549,8 @@ class JarvisWindow(QMainWindow):
         icon_path = Path(__file__).resolve().parent / "assets" / "jarvis-pc.ico"
         if icon_path.is_file():
             self.setWindowIcon(QIcon(str(icon_path)))
-        self.resize(980, 790)
-        self.setMinimumSize(720, 650)
+        self.resize(1180, 900)
+        self.setMinimumSize(760, 680)
         self.router = CommandRouter()
         self.router.preferred_browser = str(QSettings('OutMonLaws', 'JARVIS-PC').value('browser/preferred', '') or '')
         self.plugin_manager = PluginManager()
@@ -565,8 +565,8 @@ class JarvisWindow(QMainWindow):
 
         root = QWidget(self)
         layout = QVBoxLayout(root)
-        layout.setContentsMargins(34, 24, 34, 24)
-        layout.setSpacing(12)
+        layout.setContentsMargins(24, 18, 24, 18)
+        layout.setSpacing(10)
 
         title = QLabel("J.A.R.V.I.S")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -575,7 +575,7 @@ class JarvisWindow(QMainWindow):
         self.status.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.status.setStyleSheet("font-size: 11px; letter-spacing: 2px; color: #91a9c0;")
         self.core = CoreWidget()
-        self.core.setFixedSize(220, 220)
+        self.core.setFixedSize(240, 240)
 
         self.core_button = QPushButton("АКТИВИРОВАТЬ ЯДРО")
         self.core_button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -689,7 +689,11 @@ class JarvisWindow(QMainWindow):
         layout.addWidget(self.listener_button)
         layout.addWidget(terminal_title)
         layout.addWidget(self.terminal)
-        self.setCentralWidget(root)
+        scroll_area = QScrollArea(self)
+        scroll_area.setWidgetResizable(True)
+        scroll_area.setFrameShape(QScrollArea.Shape.NoFrame)
+        scroll_area.setWidget(root)
+        self.setCentralWidget(scroll_area)
         self.setStyleSheet("QMainWindow, QWidget { background: #0b1420; }")
         self.log("Система запущена. Локальные команды готовы.")
         self.log("Ожидание ключевого слова «Джарвис» запускается автоматически.")
@@ -701,7 +705,8 @@ class JarvisWindow(QMainWindow):
         self.update_metrics()
         self.ping_worker.latency_updated.connect(self.update_ping)
         self.ping_worker.start()
-        QTimer.singleShot(300, self.start_listener)
+        QTimer.singleShot(0, self.showMaximized)
+        QTimer.singleShot(900, self.start_listener)
 
     def open_plugins(self) -> None:
         PluginsDialog(self.plugin_manager, self).exec()
@@ -863,7 +868,13 @@ class JarvisWindow(QMainWindow):
             self.speech.speak("Сэр, команда не распознана как поле черновика. Скажите получатель, тему или текст.")
             return
         self.log(f"> {command}")
-        sequence_response = self.router.handle_sequence(command)
+        try:
+            sequence_response = self.router.handle_sequence(command)
+        except Exception as exc:
+            response = f"Ошибка обработки команды: {exc}"
+            self.log(response)
+            self.command_input.clear()
+            return
         if sequence_response is not None:
             self.log(sequence_response)
             self.speech.speak(sequence_response)
@@ -894,7 +905,10 @@ class JarvisWindow(QMainWindow):
             self.speech.speak(plugin_response)
             self.command_input.clear()
             return
-        response = self.router.handle(command)
+        try:
+            response = self.router.handle(command)
+        except Exception as exc:
+            response = f"Ошибка выполнения команды: {exc}"
         self.log(response)
         self.speech.speak(response)
         self.command_input.clear()
