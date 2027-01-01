@@ -16,6 +16,7 @@ class SystemSnapshot:
     ram_total_mb: int
     download_mbps: float
     upload_mbps: float
+    process_rss_mb: int
 
 
 class SystemMonitor:
@@ -47,4 +48,5 @@ class SystemMonitor:
             ram_total_mb=memory.total // (1024 * 1024),
             download_mbps=(download * 8) / elapsed / 1_000_000,
             upload_mbps=(upload * 8) / elapsed / 1_000_000,
+            process_rss_mb=psutil.Process().memory_info().rss // (1024 * 1024),
         )
