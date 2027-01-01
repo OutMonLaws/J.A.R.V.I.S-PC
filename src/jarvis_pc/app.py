@@ -613,9 +613,14 @@ class MicrophoneSettingsDialog(QDialog):
             with sd.RawInputStream(
                 device=device_index, samplerate=16_000, blocksize=2_000,
                 dtype="int16", channels=1,
-            ):
-                pass
-            self.status.setText("Устройство успешно открылось. Входной аудиопоток доступен.")
+            ) as stream:
+                audio, overflowed = stream.read(2_000)
+            if overflowed:
+                self.status.setText("Микрофон открылся, но возникла перегрузка аудиопотока. Проверьте драйвер.")
+            elif not any(audio):
+                self.status.setText("Поток открыт, но сигнал очень тихий или отсутствует. Проверьте mute и уровень микрофона.")
+            else:
+                self.status.setText("Микрофон открылся и передаёт аудиоданные.")
         except Exception as exc:
             self.status.setText(f"Проверка не пройдена: {exc}")
 
