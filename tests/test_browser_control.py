@@ -82,7 +82,7 @@ def test_search_web_encodes_query_and_uses_selected_browser(monkeypatch):
     assert browser_control.search_web("yandex", "python безопасность")
     assert calls == [(
         "yandex",
-        "https://www.google.com/search?q=python+%D0%B1%D0%B5%D0%B7%D0%BE%D0%BF%D0%B0%D1%81%D0%BD%D0%BE%D1%81%D1%82%D1%8C",
+        "https://yandex.com/search/?text=python+%D0%B1%D0%B5%D0%B7%D0%BE%D0%BF%D0%B0%D1%81%D0%BD%D0%BE%D1%81%D1%82%D1%8C",
     )]
 
 
@@ -124,7 +124,7 @@ def test_control_browser_sends_expected_hotkey_to_selected_window(monkeypatch):
     calls = []
     monkeypatch.setattr(browser_control.platform, "system", lambda: "Windows")
     monkeypatch.setattr(browser_control, "_find_browser_window", lambda key: 123)
-    monkeypatch.setattr(browser_control, "_send_hotkey", lambda *keys: calls.append(keys))
+    monkeypatch.setattr(browser_control, "_send_hotkey", lambda hwnd, *keys: calls.append((hwnd, keys)))
 
     class User32:
         @staticmethod
@@ -140,7 +140,7 @@ def test_control_browser_sends_expected_hotkey_to_selected_window(monkeypatch):
 
     monkeypatch.setattr("ctypes.windll", Windll(), raising=False)
     assert "предыдущую страницу" in browser_control.control_browser("chrome", "back")
-    assert calls == [(0x12, 0x25)]
+    assert calls == [(123, (0x12, 0x25))]
 
 
 def test_control_browser_requires_existing_selected_browser_window(monkeypatch):
@@ -159,8 +159,8 @@ def test_control_browser_find_text_opens_find_and_types_without_enter(monkeypatc
     calls = []
     monkeypatch.setattr(browser_control.platform, "system", lambda: "Windows")
     monkeypatch.setattr(browser_control, "_find_browser_window", lambda key: 123)
-    monkeypatch.setattr(browser_control, "_send_hotkey", lambda *keys: calls.append(("hotkey", keys)))
-    monkeypatch.setattr(browser_control, "_send_text", lambda value: calls.append(("text", value)))
+    monkeypatch.setattr(browser_control, "_send_hotkey", lambda hwnd, *keys: calls.append(("hotkey", hwnd, keys)))
+    monkeypatch.setattr(browser_control, "_send_text", lambda value, hwnd: calls.append(("text", hwnd, value)))
 
     class User32:
         @staticmethod
@@ -177,7 +177,7 @@ def test_control_browser_find_text_opens_find_and_types_without_enter(monkeypatc
     monkeypatch.setattr("ctypes.windll", Windll(), raising=False)
     result = browser_control.control_browser("chrome", "find_text", "тестовая фраза")
     assert "Ищу" in result
-    assert calls == [("hotkey", (0x11, 0x46)), ("text", "тестовая фраза")]
+    assert calls == [("hotkey", 123, (0x11, 0x46)), ("text", 123, "тестовая фраза")]
 
 
 def test_control_browser_type_text_rejects_control_chars_and_long_text(monkeypatch):
