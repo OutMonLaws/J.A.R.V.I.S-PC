@@ -141,7 +141,7 @@ def open_destination(browser: str, destination: str) -> str:
         return "Адрес содержит недопустимые управляющие символы."
 
     if any(char.isspace() for char in value):
-        url = "https://www.google.com/search?q=" + quote_plus(value)
+        url = _search_url(browser, value)
     else:
         candidate = value if "://" in value else "https://" + value
         parsed = urlparse(candidate)
@@ -169,6 +169,21 @@ def open_destination(browser: str, destination: str) -> str:
         return "Не удалось открыть страницу в браузере."
 
 
+def _search_url(browser: str, query: str) -> str:
+    """Build a search URL for the selected browser's search provider."""
+    from urllib.parse import quote_plus
+
+    providers = {
+        "chrome": "https://www.google.com/search?q=",
+        "yandex": "https://yandex.com/search/?text=",
+        "duckduckgo": "https://duckduckgo.com/?q=",
+    }
+    key = browser.casefold().strip()
+    if key not in providers:
+        key = "chrome"
+    return providers[key] + quote_plus(query)
+
+
 def search_web(browser: str, query: str) -> str:
     """Search the web using a fixed HTTPS search endpoint."""
     from urllib.parse import quote_plus
@@ -178,7 +193,7 @@ def search_web(browser: str, query: str) -> str:
         return "Укажите, что нужно найти."
     if len(value) > 1_000 or any(ord(char) < 32 for char in value):
         return "Поисковый запрос слишком длинный или содержит недопустимые символы."
-    return open_destination(browser, "https://www.google.com/search?q=" + quote_plus(value))
+    return open_destination(browser, value)
 
 
 def _find_browser_window(browser: str) -> int | None:
